@@ -73,3 +73,6 @@ gh release create vX.Y.Z \
 ## 新建公开仓库（仅首次，已完成）
 
 首次发布时已用连接器在用户账号下创建公开仓库 `naiwa-pet`（`private: false`，`autoInit: false`），再把本地 `main` 和标签 `v1.6.1` 推上去。不要重新 `autoInit` 一个带默认 README 的仓库，以免和已有提交冲突。
+
+## 补充（2026-12-04）
+- gh 已用 Yiutl 账号登录。每次发版都执行：git push、git push origin vX.Y.Z，然后运行 gh release create vX.Y.Z release/NaiwaPet-Setup-X.Y.Z-x64.exe release/NaiwaPet-HD-Sprites-X.Y.Z.zip，把安装包和高清包作为 Release 附件上传。
