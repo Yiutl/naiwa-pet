@@ -1,0 +1,79 @@
+{
+  "name": "naiwa-pet",
+  "productName": "NaiwaPet",
+  "version": "1.6.1",
+  "description": "奶蛙桌宠",
+  "author": "Valthoniss",
+  "main": "src/main/main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/*.test.js",
+    "shots": "NAIWA_SHOT_DIR=./screenshots-out xvfb-run -a -s \"-screen 0 1920x1080x24\" electron . --no-sandbox",
+    "dist:win": "electron-builder --win nsis zip --x64 && electron-builder --win nsis --ia32"
+  },
+  "license": "MIT",
+  "devDependencies": {
+    "electron": "^33.4.11",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.valthoniss.naiwapet",
+    "productName": "NaiwaPet",
+    "copyright": "奶蛙桌宠",
+    "directories": {
+      "output": "release",
+      "buildResources": "build-res"
+    },
+    "files": [
+      "src/**/*",
+      "package.json",
+      "!src/**/*.map",
+      "!src/renderer/pet/sprites/*.webp",
+      "!src/renderer/pet/sprites/manifest.json"
+    ],
+    "asar": true,
+    "win": {
+      "icon": "build-res/icon.ico",
+      "executableName": "NaiwaPet",
+      "artifactName": "NaiwaPet-${version}-${arch}.${ext}",
+      "target": [
+        {
+          "target": "nsis"
+        },
+        {
+          "target": "zip"
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "奶蛙桌宠",
+      "uninstallDisplayName": "奶蛙桌宠",
+      "runAfterFinish": true,
+      "installerIcon": "build-res/icon.ico",
+      "uninstallerIcon": "build-res/icon.ico",
+      "include": "build-res/installer.nsh",
+      "language": "2052",
+      "installerLanguages": [
+        "zh_CN"
+      ],
+      "unicode": true,
+      "artifactName": "NaiwaPet-Setup-${version}-${arch}.${ext}"
+    },
+    "electronLanguages": [
+      "zh-CN",
+      "en-US"
+    ],
+    "compression": "maximum",
+    "extraFiles": [
+      {
+        "from": "art/hd-pack/安装说明-高清精灵.txt",
+        "to": "安装说明-高清精灵.txt"
+      }
+    ]
+  }
+}

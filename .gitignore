@@ -1,0 +1,48 @@
+# Dependencies and packaged output
+node_modules/
+release/
+dist/
+build/
+out/
+coverage/
+target/
+*.exe
+*.zip
+*.blockmap
+*.map
+*.asar
+
+__pycache__/
+*.pyc
+
+# Local / OS
+.DS_Store
+Thumbs.db
+*.log
+.env
+.env.*
+*.pem
+.cache/
+.next/
+.npm/
+.wine-naiwa/
+
+# Art pipeline intermediates and caches (scripts and fallback-lq are kept)
+art/venv/
+art/__pycache__/
+art/**/__pycache__/
+art/frames/
+art/frames2/
+art/guests16/
+art/backup-*/
+art/raw/
+art/sprites-v12-backup/
+art/old3d/
+art/tiles/
+art/ref/
+art/guests/**
+!art/guests/*.py
+!art/guests/*.md
+
+# Screenshot work folder (selected previews live in docs/preview/)
+screenshots-out/

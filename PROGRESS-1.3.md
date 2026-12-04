@@ -1,0 +1,13 @@
+# v1.3.0 进度（2026-12-02 18:00 JST）
+- [x] 新片段 umbOpen/umbFloat/umbLand/sleepIn/sleepLoop/wake（art/raw）
+- [x] 全部 36 片段 ESRGAN 2x（art/extract2x.py → art/frames2），build_sprites.py 输出 sprites/ + sprites/2x/
+- [x] 撑伞飘落、休息/唤醒、模式(mode.js)、台词(lines.json 137条)、面板设置 restMinutes/wear
+- [x] 单测 39/39；smoke13.sh 通过；dragtest sf 1/1.25/1.5/2 零漂移，1.75 在 X11 屏幕边缘量出 +1px（不累积）
+- [x] geometry clamp：窗口底边不出屏；dragtest anchor 280
+- [x] screenshots-out/03-v1.3新动作.png、preview-v1.3.gif（11.9MB）
+- [x] package.json 1.3.0
+- [x] README 更新
+- [x] build: Setup 120.4MB, zip 149.6MB (release/)
+- [x] Drive 上传（见上）；最终报告已交给上级
+- 18:10 首次打包 120MB/113MB（max 压缩+仅 zh-CN/en-US 语言）超出 UploadFile 100MB 上限 → 改为发布包只带 2x，1x 启动时 createImageBitmap 缩出（manifest.derive1x，package.json files 排除 sprites/*.webp）。xvfb 启动解码 ~5.6s（软件渲染），对比截图与原 1x 一致。
+- 18:21 重新打包：Setup 99.1MB（99,146,605 B），zip 125.6MB；已上传 Drive：https://drive.google.com/file/d/1jrkKnZ_q46EZtU-WG59LFgOQUBJ8nHhY/view

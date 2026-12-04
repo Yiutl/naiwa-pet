@@ -1,0 +1,183 @@
+// 1.6.1：高清精灵包。安装包里是压缩版（保底能跑），把 NaiwaPet-HD-Sprites zip
+// 或解压后的 sprites-hd 文件夹放到 %APPDATA%\NaiwaPet 或安装目录，就会用回 1.4/1.5 清晰度。
+'use strict';
+const path = require('path');
+const fs = require('fs');
+const { pathToFileURL } = require('url');
+const { execFileSync } = require('child_process');
+
+const IDLE = ['pet', '2x', 'idle.webp'];
+const CHAR_JSON = (id) => ['characters', id, 'sprites', 'sprites.json'];
+
+function exists(p) { try { return fs.existsSync(p); } catch (_) { return false; } }
+
+function looksLikePack(root) {
+  if (!root) return false;
+  return exists(path.join(root, ...IDLE))
+    || exists(path.join(root, ...CHAR_JSON('couple')))
+    || exists(path.join(root, ...CHAR_JSON('sigma')))
+    || exists(path.join(root, ...CHAR_JSON('naitao')));
+}
+
+/** 容忍多包一层目录：sprites-hd/ 或 NaiwaPet-HD-Sprites-1.6.1/sprites-hd/ */
+function unwrap(root) {
+  if (!root || !exists(root)) return null;
+  if (looksLikePack(root)) return root;
+  const nested = path.join(root, 'sprites-hd');
+  if (looksLikePack(nested)) return nested;
+  try {
+    for (const e of fs.readdirSync(root, { withFileTypes: true })) {
+      if (!e.isDirectory()) continue;
+      const p = path.join(root, e.name);
+      if (looksLikePack(p)) return p;
+      if (looksLikePack(path.join(p, 'sprites-hd'))) return path.join(p, 'sprites-hd');
+    }
+  } catch (_) { /* */ }
+  return null;
+}
+
+function candidateDirs(app) {
+  const dirs = [];
+  if (process.env.NAIWA_HD) dirs.push(process.env.NAIWA_HD);
+  try { dirs.push(path.join(app.getPath('userData'), 'sprites-hd')); } catch (_) { /* */ }
+  try { dirs.push(path.join(path.dirname(app.getPath('exe')), 'sprites-hd')); } catch (_) { /* */ }
+  if (process.resourcesPath) {
+    dirs.push(path.join(process.resourcesPath, 'sprites-hd'));
+    dirs.push(path.join(path.dirname(process.resourcesPath), 'sprites-hd'));
+  }
+  try { dirs.push(path.join(process.cwd(), 'sprites-hd')); } catch (_) { /* */ }
+  return dirs;
+}
+
+function findHdRoot(app) {
+  for (const d of candidateDirs(app)) {
+    const u = unwrap(d);
+    if (u) return path.resolve(u);
+  }
+  return null;
+}
+
+function findHdZips(app) {
+  const out = [];
+  if (process.env.NAIWA_HD_ZIP && exists(process.env.NAIWA_HD_ZIP)) out.push(process.env.NAIWA_HD_ZIP);
+  const dirs = [];
+  try { dirs.push(app.getPath('userData')); } catch (_) { /* */ }
+  try { dirs.push(path.dirname(app.getPath('exe'))); } catch (_) { /* */ }
+  if (process.resourcesPath) dirs.push(process.resourcesPath, path.dirname(process.resourcesPath));
+  try { dirs.push(process.cwd()); } catch (_) { /* */ }
+  const re = /^NaiwaPet-HD-Sprites.*\.zip$/i;
+  const seen = new Set(out.map((p) => path.resolve(p)));
+  for (const d of dirs) {
+    try {
+      for (const f of fs.readdirSync(d)) {
+        if (!re.test(f)) continue;
+        const p = path.resolve(d, f);
+        if (seen.has(p)) continue;
+        seen.add(p); out.push(p);
+      }
+    } catch (_) { /* */ }
+  }
+  return out;
+}
+
+function extractZip(zip, dest) {
+  fs.mkdirSync(dest, { recursive: true });
+  if (process.platform === 'win32') {
+    execFileSync('powershell', [
+      '-NoProfile', '-Command',
+      'Expand-Archive -LiteralPath ' + JSON.stringify(zip) + ' -DestinationPath ' + JSON.stringify(dest) + ' -Force',
+    ], { stdio: 'pipe', windowsHide: true });
+  } else {
+    execFileSync('unzip', ['-o', '-q', zip, '-d', dest], { stdio: 'pipe' });
+  }
+}
+
+function copyDir(src, dst) {
+  fs.mkdirSync(dst, { recursive: true });
+  for (const e of fs.readdirSync(src, { withFileTypes: true })) {
+    const a = path.join(src, e.name), b = path.join(dst, e.name);
+    if (e.isDirectory()) copyDir(a, b);
+    else fs.copyFileSync(a, b);
+  }
+}
+
+function maybeInstall(app) {
+  let root = findHdRoot(app);
+  if (root) return root;
+  const zips = findHdZips(app);
+  if (!zips.length) return null;
+  const staging = path.join(app.getPath('userData'), 'sprites-hd-extract');
+  try {
+    fs.rmSync(staging, { recursive: true, force: true });
+    extractZip(zips[0], staging);
+    root = unwrap(staging);
+    if (!root) { console.warn('[naiwa] HD zip had no sprites-hd:', zips[0]); return null; }
+    const final = path.join(app.getPath('userData'), 'sprites-hd');
+    if (path.resolve(root) !== path.resolve(final)) {
+      fs.rmSync(final, { recursive: true, force: true });
+      try { fs.renameSync(root, final); }
+      catch (_) { copyDir(root, final); }
+      root = final;
+    }
+    console.log('[naiwa] HD pack extracted from', zips[0], '→', root);
+    return root;
+  } catch (e) {
+    console.warn('[naiwa] HD pack extract failed:', e && e.message);
+    return null;
+  }
+}
+
+let hdRoot = null;
+
+function activate(app, protocol, net) {
+  hdRoot = maybeInstall(app);
+  if (!hdRoot) {
+    console.log('[naiwa] HD sprites: not found (using bundled). Place NaiwaPet-HD-Sprites-*.zip or a sprites-hd folder in %APPDATA%\\NaiwaPet or the install directory.');
+    return null;
+  }
+  console.log('[naiwa] HD sprites:', hdRoot);
+  const rootResolved = path.resolve(hdRoot);
+  protocol.handle('naiwa-hd', (req) => {
+    try {
+      const u = new URL(req.url);
+      const rel = decodeURIComponent(u.pathname || '').replace(/^\/+/, '');
+      const file = path.resolve(rootResolved, rel);
+      if (file !== rootResolved && !file.startsWith(rootResolved + path.sep)) {
+        return new Response('forbidden', { status: 403 });
+      }
+      if (!exists(file) || fs.statSync(file).isDirectory()) return new Response('not found', { status: 404 });
+      return net.fetch(pathToFileURL(file).href);
+    } catch (e) {
+      return new Response(String(e && e.message), { status: 500 });
+    }
+  });
+  return hdRoot;
+}
+
+function status() {
+  const petOk = !!(hdRoot && exists(path.join(hdRoot, ...IDLE)));
+  const hasChars = !!(hdRoot && exists(path.join(hdRoot, 'characters')));
+  return {
+    active: !!(petOk || hasChars),
+    root: hdRoot,
+    petBase: petOk ? 'naiwa-hd://pack/pet/' : '',
+    hasChars,
+  };
+}
+
+function charSpriteDir(bundledRoot, id) {
+  if (hdRoot) {
+    const dir = path.join(hdRoot, 'characters', id, 'sprites');
+    if (exists(path.join(dir, 'sprites.json'))) return { dir, base: 'naiwa-hd://pack/characters/' + id + '/sprites/' };
+  }
+  const dir = path.join(bundledRoot, id, 'sprites');
+  return { dir, base: pathToFileURL(dir).href + '/' };
+}
+
+function _resetForTest() { hdRoot = null; }
+function _setRootForTest(r) { hdRoot = r; }
+
+module.exports = {
+  activate, status, charSpriteDir, findHdRoot, findHdZips, looksLikePack, unwrap, maybeInstall,
+  _resetForTest, _setRootForTest,
+};

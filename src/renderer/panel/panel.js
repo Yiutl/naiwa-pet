@@ -1,0 +1,203 @@
+// 奶蛙桌宠 · 工资条 / 设置面板
+(function () {
+  const api = window.naiwa;
+  const S = window.NaiwaSalary;
+  const $ = (id) => document.getElementById(id);
+  let settings = null, presets = {}, clockOffset = 0;
+  const M = window.NaiwaMode;
+
+  const FREQ_DESC = {
+    adhd: ['一刻不停，屏幕是它的', 5, true],
+    full: ['很有精神，隔几秒就来一下', 4],
+    normal: ['该动就动，该站就站', 3],
+    light: ['偶尔动一下，多数时间发呆', 1],
+    none: ['基本在睡，偶尔翻个身', 0],
+  };
+  const WEEK = [[1, '一'], [2, '二'], [3, '三'], [4, '四'], [5, '五'], [6, '六'], [0, '日']];
+  const STATUS = { working: '上班中', lunch: '午休中', before: '还没上班', after: '已下班', off: '今天休息', invalid: '时间没填对' };
+
+  // ---------- 标签页 ----------
+  function showTab(tab) {
+    for (const b of document.querySelectorAll('.tabs button')) b.setAttribute('aria-selected', String(b.dataset.tab === tab));
+    $('view-wage').hidden = tab !== 'wage';
+    $('view-settings').hidden = tab !== 'settings';
+    document.querySelector('.panel-body').scrollTop = 0;
+  }
+  for (const b of document.querySelectorAll('.tabs button')) b.addEventListener('click', () => showTab(b.dataset.tab));
+  api.onTab(showTab);
+  $('closeBtn').onclick = () => api.close();
+  $('minBtn').onclick = () => api.minimize();
+  $('quitBtn').onclick = () => api.quit();
+
+  // ---------- 工资条 ----------
+  const pad = (n) => String(n).padStart(2, '0');
+  function quip(r) {
+    if (!r.moyuSec) return r.status === 'working' ? '还没开始摸。' : '……';
+    const pct = r.totalWorkSec ? r.moyuPaidSec / r.totalWorkSec : 0;
+    if (pct < 0.03) return '浅摸了一下。';
+    if (pct < 0.12) return '合理摸鱼。';
+    if (pct < 0.25) return '摸得很专业。';
+    if (pct < 0.45) return '老板可能在看。';
+    return '这已经是带薪休假了。';
+  }
+  function minutesOf(hm) { const v = S.parseHM(hm); return v == null ? 0 : v; }
+  function tick() {
+    if (!settings) return;
+    const now = Date.now() + clockOffset;
+    const sal = settings.salary;
+    const r = S.compute(sal, now, settings.moyu);
+    const d = new Date(now);
+    $('today').textContent = `${d.getMonth() + 1}月${d.getDate()}日 周${'日一二三四五六'[d.getDay()]} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+    const st = $('status'); st.textContent = STATUS[r.status] || ''; st.className = 'status ' + r.status;
+    $('earned').textContent = S.fmtMoney(r.earned);
+    $('worked').textContent = S.fmtDuration(r.workedSec);
+    if (r.status === 'before') { $('leftLabel').textContent = '距离上班'; $('left').textContent = S.fmtDuration(r.untilStartSec); }
+    else { $('leftLabel').textContent = '距离下班'; $('left').textContent = r.status === 'off' ? '—' : S.fmtDuration(r.remainingSec); }
+    $('perSec').textContent = '¥' + (r.workday ? r.perSecond : 0).toFixed(4);
+    // 时间尺
+    const s0 = minutesOf(sal.workStart); let e0 = minutesOf(sal.workEnd); if (e0 <= s0) e0 += 1440;
+    const span = e0 - s0;
+    let nowM = d.getHours() * 60 + d.getMinutes() + d.getSeconds() / 60; if (nowM < s0 && e0 > 1440) nowM += 1440;
+    const u = Math.max(0, Math.min(1, (nowM - s0) / span));
+    $('fill').style.width = (u * 100) + '%';
+    $('nowDot').style.left = (u * 100) + '%';
+    $('rStart').textContent = sal.workStart; $('rEnd').textContent = sal.workEnd;
+    const lb = $('lunchBand');
+    if (sal.lunchEnabled) {
+      let l0 = minutesOf(sal.lunchStart), l1 = minutesOf(sal.lunchEnd); if (l0 < s0) l0 += 1440; if (l1 <= l0) l1 += 1440;
+      lb.hidden = false; lb.style.left = Math.max(0, (l0 - s0) / span * 100) + '%'; lb.style.width = Math.max(0, Math.min(span, l1 - s0) - Math.max(0, l0 - s0)) / span * 100 + '%';
+    } else lb.hidden = true;
+    // 摸鱼
+    $('moyuTime').textContent = S.fmtDuration(r.moyuSec);
+    $('moyuMoney').textContent = '¥' + S.fmtMoney(r.moyuEarned);
+    $('moyuPct').textContent = (r.totalWorkSec ? Math.round(r.moyuPaidSec / r.totalWorkSec * 100) : 0) + '%';
+    $('moyuBtn').setAttribute('aria-pressed', String(r.moyuActive));
+    $('moyuBtnText').textContent = r.moyuActive ? '摸完了' : '开始摸鱼';
+    $('moyuQuip').textContent = r.moyuActive ? (r.status === 'working' ? '嘘。正在摸。' : '开着摸鱼，但现在不是上班时间。') : quip(r);
+    const md = M.detect(sal, now, settings.moyu).mode;
+    const mEl = $('mode'); mEl.textContent = M.MODE_LABEL[md]; mEl.className = 'mode ' + md;
+    $('modeNote').textContent = { work: '奶蛙模式：上班。它会勉强陪你打工。', moyu: '奶蛙模式：摸鱼。它在帮你把风。', off: '奶蛙模式：下班。放飞。' }[md] + (r.holiday ? `　今天是${r.holiday}，休息。` : '');
+  }
+  $('moyuBtn').onclick = async () => { settings = await api.moyuToggle(); tick(); };
+  $('moyuReset').onclick = async () => { settings = await api.moyuReset(); tick(); };
+
+  // ---------- 工资怎么算（表单） ----------
+  let saveTimer = null;
+  function saveSalary(patch) {
+    settings.salary = { ...settings.salary, ...patch };
+    tick();
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => api.set({ salary: patch }), 250);
+  }
+  function bindNumber(id, key) {
+    $(id).addEventListener('input', (e) => { const v = parseFloat(e.target.value); if (!isNaN(v) && v >= 0) saveSalary({ [key]: v }); });
+  }
+  function normHM(v) {
+    const m = /^\s*(\d{1,2})\s*[:：.]?\s*(\d{0,2})\s*$/.exec(v || '');
+    if (!m) return null;
+    const out = `${pad(+m[1])}:${pad(+(m[2] || 0))}`;
+    return S.parseHM(out) != null ? out : null;
+  }
+  function bindTime(id, key) {
+    const el = $(id);
+    el.addEventListener('change', () => {
+      const v = normHM(el.value);
+      el.setAttribute('aria-invalid', String(!v));
+      if (v) { el.value = v; saveSalary({ [key]: v }); }
+    });
+  }
+  bindNumber('f-salary', 'monthlySalary'); bindNumber('f-days', 'workDaysPerMonth');
+  bindTime('f-start', 'workStart'); bindTime('f-end', 'workEnd'); bindTime('f-lstart', 'lunchStart'); bindTime('f-lend', 'lunchEnd');
+  $('f-lunch').addEventListener('change', (e) => { saveSalary({ lunchEnabled: e.target.checked }); $('f-lstart').disabled = $('f-lend').disabled = !e.target.checked; });
+  const wd = $('f-weekdays');
+  for (const [n, label] of WEEK) {
+    const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.dataset.d = n; b.setAttribute('aria-label', '周' + label);
+    b.onclick = () => {
+      const set = new Set(settings.salary.workdays || []);
+      if (set.has(n)) set.delete(n); else set.add(n);
+      const list = [...set].sort();
+      b.setAttribute('aria-pressed', String(set.has(n)));
+      settings.salary.workdays = list; tick();
+      api.set({ salary: { workdays: list } });
+    };
+    wd.append(b);
+  }
+  function fillForm() {
+    const s = settings.salary;
+    $('f-salary').value = s.monthlySalary; $('f-days').value = s.workDaysPerMonth;
+    $('f-start').value = s.workStart; $('f-end').value = s.workEnd;
+    $('f-lunch').checked = !!s.lunchEnabled; $('f-lstart').value = s.lunchStart; $('f-lend').value = s.lunchEnd;
+    $('f-lstart').disabled = $('f-lend').disabled = !s.lunchEnabled;
+    for (const b of wd.children) b.setAttribute('aria-pressed', String((s.workdays || []).includes(+b.dataset.d)));
+  }
+
+  // ---------- 设置 ----------
+  $('s-opacity').addEventListener('input', (e) => {
+    const v = +e.target.value; $('s-opacity-v').textContent = v + '%';
+    clearTimeout(saveTimer); saveTimer = setTimeout(() => api.set({ opacity: v / 100 }), 60);
+  });
+  for (const b of $('s-scale').children) b.onclick = async () => { settings = await api.set({ scale: +b.dataset.v }); fillSettings(); };
+  function buildFreq() {
+    const box = $('s-freq'); box.innerHTML = '';
+    for (const [k, p] of Object.entries(presets)) {
+      const [desc, cubes, zap] = FREQ_DESC[k] || ['', 0];
+      const b = document.createElement('button'); b.type = 'button'; b.setAttribute('role', 'radio'); b.dataset.k = k;
+      const title = document.createElement('b'); title.textContent = p.label;
+      const sm = document.createElement('small'); sm.textContent = desc;
+      const cb = document.createElement('span'); cb.className = 'cubes'; cb.setAttribute('aria-hidden', 'true');
+      for (let i = 0; i < 5; i++) { const c = document.createElement('i'); if (i < cubes) c.className = zap ? 'on zap' : 'on'; cb.append(c); }
+      b.append(title, cb, sm);
+      b.onclick = async () => { settings = await api.set({ freq: k }); fillSettings(); };
+      box.append(b);
+    }
+  }
+  for (const b of $('s-rest').children) b.onclick = async () => { settings = await api.set({ restMinutes: +b.dataset.v }); fillSettings(); };
+  $('s-rest-custom').addEventListener('change', async (e) => { const v = Math.round(+e.target.value); if (v >= 1 && v <= 600) { settings = await api.set({ restMinutes: v }); fillSettings(); } });
+  const toggles = { 's-wear': 'wear', 's-chip': 'showWageChip', 's-hidden': 'hidden', 's-startup': 'launchAtStartup', 's-ctx': 'contextMenu' };
+  for (const [id, key] of Object.entries(toggles)) $(id).addEventListener('change', async (e) => { settings = await api.set({ [key]: e.target.checked }); });
+  $('s-jp').addEventListener('change', async (e) => { settings = await api.set({ salary: { jpHoliday: e.target.checked } }); tick(); });
+  $('s-eatconfirm').addEventListener('change', async (e) => { settings = await api.set({ skipEatConfirm: !e.target.checked }); });
+  $('s-belly').addEventListener('change', async (e) => { settings = await api.set({ bellyHint: e.target.checked }); });
+  $('s-visits').addEventListener('change', async (e) => { settings = await api.set({ visits: e.target.checked }); });
+  $('s-intimate').addEventListener('change', async (e) => { settings = await api.set({ intimate: e.target.checked }); });
+  $('s-outfit').addEventListener('change', async (e) => { settings = await api.set({ outfit: e.target.value }); });
+  function fillAff() {
+    const A = window.NaiwaAffection, v = A.clamp(settings && settings.affection ? settings.affection.value : A.DEFAULT);
+    $('affVal').textContent = v + ' / 100'; $('affLabel').textContent = A.label(v);
+    $('affFill').style.width = v + '%'; $('affBar').setAttribute('aria-valuenow', String(v));
+    $('affNote').textContent = A.tier(v) === 'low' ? '它有点不开心……西格玛会常来看着你。' : A.tier(v) === 'high' ? '很亲了。奶猪和奶桃常来串门。' : '喂它、摸它、陪它，会涨；打它、不理它，会掉。';
+  }
+  function fillSettings() {
+    $('s-jp').checked = settings.salary.jpHoliday !== false; $('s-eatconfirm').checked = !settings.skipEatConfirm;
+    $('s-visits').checked = settings.visits !== false;
+    $('s-intimate').checked = settings.intimate !== false;
+    fillAff();
+    $('s-belly').checked = settings.bellyHint !== false; $('s-outfit').value = settings.outfit || 'auto';
+    const v = Math.round((settings.opacity || 1) * 100);
+    $('s-opacity').value = v; $('s-opacity-v').textContent = v + '%';
+    for (const b of $('s-scale').children) b.setAttribute('aria-checked', String(Math.abs(+b.dataset.v - settings.scale) < 0.01));
+    for (const b of $('s-freq').children) b.setAttribute('aria-checked', String(b.dataset.k === settings.freq));
+    const rm = settings.restMinutes ?? 5;
+    for (const b of $('s-rest').children) b.setAttribute('aria-checked', String(+b.dataset.v === rm));
+    if (document.activeElement !== $('s-rest-custom')) $('s-rest-custom').value = [0, 1, 3, 5, 10, 30].includes(rm) ? '' : rm;
+    for (const [id, key] of Object.entries(toggles)) $(id).checked = !!settings[key];
+  }
+
+  // ---------- 启动 ----------
+  (async () => {
+    const init = await api.get();
+    settings = init.settings; presets = init.presets; clockOffset = init.clockOffset || 0;
+    api.onClock && api.onClock((c) => { clockOffset = c.offset || 0; tick(); });
+    if (init.platform !== 'win32') { $('s-ctx').closest('label').querySelector('small').textContent = '仅 Windows 可用'; }
+    $('ver').textContent = 'v' + init.version;
+    if ($('hd-hint')) {
+      $('hd-hint').textContent = init.hdSprites
+        ? '画面清晰度：已加载高清精灵包（与 1.4 / 1.5 同级）。'
+        : '画面清晰度：当前是安装包里的压缩版，会有点模糊。把 NaiwaPet-HD-Sprites-1.6.1.zip 解压到 %APPDATA%\\NaiwaPet\\ 或安装目录（解压后应出现 sprites-hd 文件夹），或把 zip 直接放到这两个位置后重新打开奶蛙，即可恢复原清晰度。';
+    }
+    buildFreq(); fillForm(); fillSettings(); tick();
+    showTab(new URLSearchParams(location.search).get('tab') || 'wage');
+    setInterval(tick, 250);
+    api.onSettings((s) => { settings = s; fillSettings(); tick(); });
+  })();
+})();

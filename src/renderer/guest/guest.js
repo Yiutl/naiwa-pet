@@ -1,0 +1,301 @@
+// 奶家人 guest 渲染进程：逐帧精灵 + 气泡 + 少量特效。所有坐标都是屏幕 DIP，进来时减去条窗口的 x。
+(function () {
+  'use strict';
+  const api = window.guestApi;
+  const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+  const bubblesEl = document.getElementById('bubbles');
+  let chars = {}, k = 1, rect = { x: 0, y: 0, width: 800, height: 520 }, debug = false;
+  const sheets = {};                 // cid -> { file -> HTMLImageElement }
+  const guests = new Map();          // gid -> guest
+  let fxs = [];
+  const FPS = 12;
+  const FADE = 0.14;
+  const now = () => performance.now() / 1000;
+  const FOOT = () => rect.height - 12 * k;
+  const lx = (x) => x - rect.x;
+
+  function fit() {
+    const dpr = window.devicePixelRatio || 1;
+    const w = Math.round(rect.width * dpr), h = Math.round(rect.height * dpr);
+    if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+    cv.style.width = rect.width + 'px'; cv.style.height = rect.height + 'px';
+    document.documentElement.style.setProperty('--k', k);
+    return dpr;
+  }
+
+  function loadChars(ids) {
+    return Promise.all(ids.map(async (id) => {
+      const c = chars[id]; if (!c || sheets[id]) return;
+      sheets[id] = {};
+      await Promise.all(Object.values(c.sprites.actions).map((a) => new Promise((res) => {
+        const im = new Image(); im.onload = () => res(); im.onerror = () => { console.error('sprite load failed', c.base + a.file); res(); };
+        im.src = c.base + a.file; sheets[id][a.file] = im;
+      })));
+    }));
+  }
+
+  function actionOf(g, name) { return chars[g.cid].sprites.actions[name]; }
+  function setClip(g, name, o = {}) {
+    const a = actionOf(g, name); if (!a) return;
+    if (g.clip && g.clip !== name) { g.prev = { clip: g.clip, t: g.t, at: now() }; }
+    g.clip = name; g.t = 0; g.rate = o.rate || 1; g.loop = o.loop == null ? !!a.loop : !!o.loop; g.frozen = !!o.freeze; g.ended = false;
+  }
+  function frameOf(g, clip, t) {
+    const a = actionOf(g, clip); const n = a.seq.length;
+    let i = Math.floor(t * (a.fps || FPS));
+    const loop = clip === g.clip ? g.loop : true;
+    if (loop) i = ((i % n) + n) % n; else i = Math.min(n - 1, i);
+    return a.seq[i];
+  }
+  function drawSprite(g, clip, t, alpha) {
+    const c = chars[g.cid], a = c.sprites.actions[clip], K = c.sprites.sheetScale;
+    const im = sheets[g.cid] && sheets[g.cid][a.file]; if (!im || !im.complete || !im.naturalWidth) return;
+    const cell = frameOf(g, clip, t);
+    const sx = (cell % a.cols) * a.fw, sy = Math.floor(cell / a.cols) * a.fh;
+    const [BX, BY] = c.sprites.baseline;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.translate(lx(g.x), FOOT());
+    if (g.lean) { ctx.translate((g.lean.dx || 0) * g.face * k, 0); ctx.rotate((g.lean.angle || 0) * g.face); }
+    ctx.scale(g.face * k * (g.sq ? g.sq.x : 1), k * (g.sq ? g.sq.y : 1));
+    ctx.drawImage(im, sx, sy, a.fw, a.fh, a.ox / K - BX, a.oy / K - BY, a.fw / K, a.fh / K);
+    ctx.restore();
+  }
+
+  function heart(x, y, s, a) {
+    ctx.save(); ctx.translate(x, y); ctx.scale(s, s); ctx.globalAlpha = a;
+    ctx.fillStyle = '#FF6F91'; ctx.strokeStyle = '#B83A5E'; ctx.lineWidth = 1.6;
+    ctx.beginPath(); ctx.moveTo(0, 6); ctx.bezierCurveTo(-14, -4, -7, -14, 0, -6); ctx.bezierCurveTo(7, -14, 14, -4, 0, 6); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.restore();
+  }
+  function doc(x, y, s, rot, a) {
+    ctx.save(); ctx.translate(x, y); ctx.rotate(rot); ctx.scale(s, s); ctx.globalAlpha = a;
+    ctx.fillStyle = '#FFFDF2'; ctx.strokeStyle = '#3A3418'; ctx.lineWidth = 2; ctx.lineJoin = 'round';
+    ctx.beginPath(); ctx.moveTo(-12, -15); ctx.lineTo(4, -15); ctx.lineTo(12, -7); ctx.lineTo(12, 15); ctx.lineTo(-12, 15); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(-6, -2); ctx.lineTo(6, -2); ctx.moveTo(-6, 4); ctx.lineTo(6, 4); ctx.moveTo(-6, 10); ctx.lineTo(2, 10); ctx.stroke();
+    ctx.restore();
+  }
+  // 幽灵光标：只是画上去的一个箭头，被弹飞。真实鼠标一动不动。
+  function ghostCursor(x, y, rot, s, a) {
+    ctx.save(); ctx.translate(x, y); ctx.rotate(rot); ctx.scale(s, s); ctx.globalAlpha = a;
+    ctx.fillStyle = '#fff'; ctx.strokeStyle = '#000'; ctx.lineWidth = 1.6; ctx.lineJoin = 'round';
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(0, 17); ctx.lineTo(4.5, 13); ctx.lineTo(7.5, 20); ctx.lineTo(10.2, 18.8); ctx.lineTo(7.3, 12.2); ctx.lineTo(13, 12); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.restore();
+  }
+  function burst(x, y, u, a) {
+    ctx.save(); ctx.translate(x, y); ctx.globalAlpha = a * (1 - u); ctx.strokeStyle = '#3A3418'; ctx.lineWidth = 2.4 * k; ctx.lineCap = 'round';
+    for (let i = 0; i < 8; i++) { const an = i * Math.PI / 4, r0 = (6 + 10 * u) * k, r1 = (14 + 22 * u) * k; ctx.beginPath(); ctx.moveTo(Math.cos(an) * r0, Math.sin(an) * r0); ctx.lineTo(Math.cos(an) * r1, Math.sin(an) * r1); ctx.stroke(); }
+    ctx.restore();
+  }
+  function lockOn(x, y, ts, hold) {   // 红色准星：被盯上了
+    const p = 0.5 + 0.5 * Math.sin(ts * 14), r = (20 + 6 * p) * k * (1 - 0.25 * Math.min(1, ts / hold));
+    ctx.save(); ctx.translate(x + 4 * k, y + 8 * k); ctx.strokeStyle = '#E23B3B'; ctx.lineWidth = 2 * k; ctx.globalAlpha = Math.min(1, ts * 5) * 0.9;
+    ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.stroke();
+    for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2; ctx.beginPath(); ctx.moveTo(Math.cos(a) * (r - 6 * k), Math.sin(a) * (r - 6 * k)); ctx.lineTo(Math.cos(a) * (r + 7 * k), Math.sin(a) * (r + 7 * k)); ctx.stroke(); }
+    ctx.restore();
+  }
+  function puff(x, y, r, a, col) { ctx.save(); ctx.globalAlpha = Math.max(0, a); ctx.fillStyle = col; ctx.strokeStyle = 'rgba(58,52,24,.55)'; ctx.lineWidth = 1.4 * k; ctx.beginPath(); ctx.arc(x, y, Math.max(0.1, r), 0, Math.PI * 2); ctx.fill(); ctx.stroke(); ctx.restore(); }
+  function shock(x, y, u) {            // 大锤砸地：冲击环 + 灰尘团 + 放射线
+    const e = 1 - Math.pow(1 - u, 2);
+    ctx.save(); ctx.translate(x, y); ctx.globalAlpha = 1 - u; ctx.strokeStyle = '#3A3418'; ctx.lineWidth = 3 * k * (1 - u * 0.6);
+    ctx.beginPath(); ctx.ellipse(0, 0, 30 * k + 150 * k * e, 8 * k + 34 * k * e, 0, 0, Math.PI * 2); ctx.stroke();
+    ctx.globalAlpha = (1 - u) * 0.9; ctx.lineCap = 'round';
+    for (let i = 0; i < 7; i++) { const a = -Math.PI * (0.1 + 0.8 * i / 6), r0 = (26 + 40 * e) * k, r1 = (44 + 80 * e) * k; ctx.beginPath(); ctx.moveTo(Math.cos(a) * r0, Math.sin(a) * r0 * 0.7); ctx.lineTo(Math.cos(a) * r1, Math.sin(a) * r1 * 0.7); ctx.stroke(); }
+    ctx.restore();
+    for (let i = 0; i < 5; i++) { const sg = i % 2 ? 1 : -1, d = (0.3 + 0.2 * i) * e; puff(x + sg * (30 + 120 * d) * k, y - (6 + 26 * e * (1 - i * 0.1)) * k, (8 + 10 * e) * k, 0.9 - u, '#E8DFC8'); }
+  }
+  function boom(x, y, u, size) {       // 卡通爆炸：白芯 + 黄橙爆团 + 黑色放射线 + 往上飘的灰烟
+    const e = 1 - Math.pow(1 - u, 2.4), R = (26 + 62 * e) * k * size;
+    ctx.save(); ctx.translate(x, y);
+    if (u < 0.75) {
+      ctx.globalAlpha = Math.min(1, (1 - u) * 1.6); ctx.lineJoin = 'round'; ctx.strokeStyle = '#3A3418'; ctx.lineWidth = 2.4 * k;
+      const star = (r, col) => { ctx.fillStyle = col; ctx.beginPath(); for (let i = 0; i < 16; i++) { const rr = i % 2 ? r * 0.62 : r, a = i * Math.PI / 8 + u; i ? ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr) : ctx.moveTo(Math.cos(a) * rr, Math.sin(a) * rr); } ctx.closePath(); ctx.fill(); ctx.stroke(); };
+      star(R, '#FF8A1F'); star(R * 0.72, '#FFD23F'); star(R * 0.4, '#FFFBE0');
+    }
+    ctx.restore();
+    for (let i = 0; i < 5; i++) { const a = -Math.PI * (0.15 + 0.7 * i / 4), d = e * (50 + 20 * i) * k * size; puff(x + Math.cos(a) * d, y + Math.sin(a) * d - u * 30 * k, (10 + 9 * e) * k * size, 0.85 - u * 0.85, i % 2 ? '#8E8A80' : '#B9B5A8'); }
+  }
+  function smoke(x, y, u, dir) {       // 枪口烟
+    for (let i = 0; i < 4; i++) { const e = Math.min(1, u * 1.2 + i * 0.05); puff(x + dir * (14 + 30 * e + i * 9) * k, y - (6 + 26 * e) * k + i * 4 * k, (9 + 12 * e + i * 3) * k, 1 - u, i % 2 ? '#F4F1EA' : '#DAD6CB'); }
+  }
+  function proj(f, u) {                // 飞行物：拖鞋（抛物线 + 旋转）/ 火箭（直线 + 尾烟）
+    const x0 = lx(f.x0), y0 = f.y0 - rect.y, x1 = lx(f.x1), y1 = f.y1 - rect.y;
+    if (f.what === 'rocket') {
+      const x = x0 + (x1 - x0) * u, y = y0 + (y1 - y0) * u, an = Math.atan2(y1 - y0, x1 - x0);
+      for (let i = 1; i <= 5; i++) { const uu = Math.max(0, u - i * 0.035); puff(x0 + (x1 - x0) * uu, y0 + (y1 - y0) * uu, (6 + i * 2) * k, 0.8 - i * 0.14, '#F4F1EA'); }
+      ctx.save(); ctx.translate(x, y); ctx.rotate(an); ctx.scale(k, k); ctx.strokeStyle = '#3A3418'; ctx.lineWidth = 1.6; ctx.lineJoin = 'round';
+      ctx.fillStyle = '#6B7A3A'; ctx.beginPath(); ctx.roundRect(-18, -5, 26, 10, 3); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#E8541E'; ctx.beginPath(); ctx.moveTo(8, -5); ctx.lineTo(20, 0); ctx.lineTo(8, 5); ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#E8541E'; ctx.beginPath(); ctx.moveTo(-18, -5); ctx.lineTo(-24, -10); ctx.lineTo(-12, -5); ctx.moveTo(-18, 5); ctx.lineTo(-24, 10); ctx.lineTo(-12, 5); ctx.fill();
+      ctx.restore();
+    } else {
+      const x = x0 + (x1 - x0) * u, y = y0 + (y1 - y0) * u - Math.sin(u * Math.PI) * 70 * k;
+      ctx.save(); ctx.translate(x, y); ctx.rotate(u * 14 * (f.dir || 1)); ctx.scale(k, k); ctx.strokeStyle = '#3A3418'; ctx.lineWidth = 1.8; ctx.lineJoin = 'round';
+      ctx.fillStyle = '#FF86AE'; ctx.beginPath(); ctx.ellipse(0, 0, 21, 10, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#FFD3E2'; ctx.beginPath(); ctx.ellipse(-4, 0, 11, 6, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.restore();
+    }
+  }
+  function sweat(x, y, u) {
+    ctx.save(); ctx.translate(x, y + u * 10 * k); ctx.globalAlpha = Math.min(1, u * 6, (1 - u) * 3);
+    ctx.fillStyle = '#9ad7ff'; ctx.strokeStyle = '#3a79a8'; ctx.lineWidth = 1.6; ctx.scale(k, k);
+    ctx.beginPath(); ctx.moveTo(0, -9); ctx.bezierCurveTo(8, 2, 6, 9, 0, 9); ctx.bezierCurveTo(-6, 9, -8, 2, 0, -9); ctx.fill(); ctx.stroke();
+    ctx.restore();
+  }
+
+  function mouthPt(g) {
+    const c = chars[g.cid], a = actionOf(g, g.clip) || {}; const [BX, BY] = c.sprites.baseline;
+    const m = a.mouth || (c.sprites.actions.eat && c.sprites.actions.eat.mouth) || (c.sprites.actions.kiss && c.sprites.actions.kiss.mouth) || [BX, BY - c.sprites.stand * 0.8];
+    return { x: g.x + (m[0] - BX) * g.face * k, y: FOOT() + (m[1] - BY) * k };
+  }
+  function tipPt(g) {
+    const c = chars[g.cid], a = c.sprites.actions.flick || {}; const [BX, BY] = c.sprites.baseline;
+    const m = a.tip || [BX + 90, BY - c.sprites.stand * 0.8];
+    return { x: g.x + (m[0] - BX) * g.face * k, y: FOOT() + (m[1] - BY) * k };
+  }
+  function ptOfClip(g, clip, pt, fallback) {
+    const c = chars[g.cid], a = c.sprites.actions[clip] || {}; const [BX, BY] = c.sprites.baseline;
+    const m = a[pt] || fallback || [BX + 90, BY - c.sprites.stand * 0.6];
+    return { x: g.x + (m[0] - BX) * g.face * k, y: FOOT() + (m[1] - BY) * k };
+  }
+  function headY(g) {
+    const c = chars[g.cid], a = actionOf(g, g.clip); const [, BY] = c.sprites.baseline;
+    return FOOT() + (Math.min(a.top, c.sprites.actions.idle.top) - BY) * k;
+  }
+
+  function placeBubble(g) {
+    if (!g.bubs) return;
+    for (const b of g.bubs.values()) placeOne(g, b);
+  }
+  function placeOne(g, b) {
+    const el = b.el, bw = el.offsetWidth, bh = el.offsetHeight;
+    const hx = lx(g.x) + (b.dx || 0) * k * g.face;
+    const x = Math.max(4, Math.min(rect.width - bw - 4, hx - bw / 2));
+    const y = Math.max(4, headY(g) - bh - 12 * k);
+    el.style.translate = `${Math.round(x)}px ${Math.round(y)}px`;
+    el.style.setProperty('--tail', Math.round(Math.max(14, Math.min(bw - 14, hx - x))) + 'px');
+  }
+
+  let last = now(), idleClear = true;
+  function frame() {
+    const t = now(), dtR = t - last, dt = Math.min(0.05, dtR); last = t;   // 精灵时间走墙钟（和特效对齐，掉帧也不落后）；走路 / 滑动用限幅后的 dt
+    const dpr = fit();
+    for (const g of guests.values()) {
+      if (g.walk) {
+        const d = g.walk.to - g.x, step = g.walk.speed * k * dt;
+        if (Math.abs(d) <= step) { g.x = g.walk.to; const w = g.walk; g.walk = null; setClip(g, 'idle'); api.event({ type: 'arrived', gid: g.gid }); if (w.then) w.then(); }
+        else { g.x += Math.sign(d) * step; g.face = d > 0 ? 1 : -1; }
+      }
+      if (g.slide) { const s = g.slide, u = Math.min(1, (t - s.t0) / s.dur); g.x = s.from + (s.to - s.from) * (1 - Math.pow(1 - u, 3)); if (u >= 1) g.slide = null; }
+      if (!g.frozen) g.t += Math.min(1.5, dtR) * g.rate;
+      const a = actionOf(g, g.clip);
+      if (a && !g.loop && !g.ended && g.t * (a.fps || FPS) >= a.seq.length - 1) { g.ended = true; api.event({ type: 'clipEnd', gid: g.gid, clip: g.clip }); }
+      if (g.bubs) for (const [sl, b] of g.bubs) if (b.until && t > b.until) { b.el.remove(); g.bubs.delete(sl); }
+    }
+    fxs = fxs.filter((f) => t - f.t0 < f.dur + (f.delay || 0));
+    const draw = guests.size > 0 || fxs.length > 0;
+    if (draw || !idleClear) {
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, rect.width, rect.height);
+      idleClear = !draw;
+      const list = [...guests.values()].sort((a, b) => (a.z || 0) - (b.z || 0));
+      for (const g of list) {
+        if (g.prev) { const u = (t - g.prev.at) / FADE; if (u >= 1) g.prev = null; else drawSprite(g, g.prev.clip, g.prev.t, 1); }   // 旧动作保持不透明，新动作淡入盖上去（不会出现半透明的“露底”）
+        drawSprite(g, g.clip, g.t, g.prev ? Math.min(1, (t - g.prev.at) / FADE) : 1);
+        placeBubble(g);
+      }
+      for (const f of fxs) drawFx(f, t);
+    }
+    requestAnimationFrame(frame);
+  }
+  function drawFx(f, t) {
+    const u = (t - f.t0 - (f.delay || 0)) / f.dur; if (u < 0) return;
+    const g = f.gid ? guests.get(f.gid) : null;
+    if (f.kind === 'hearts') {
+      const src = g ? mouthPt(g) : { x: f.x, y: f.y };
+      for (let i = 0; i < f.n; i++) {
+        const uu = (u * 1.3 - i * 0.12); if (uu < 0 || uu > 1) continue;
+        const tx = f.toX != null ? f.toX : src.x + g.face * 120 * k;
+        const x = src.x + (tx - src.x) * uu + Math.sin((uu + i) * 6) * 8 * k, y = src.y - uu * 90 * k - Math.sin(uu * Math.PI) * 24 * k;
+        heart(x, y, (0.9 + 0.3 * (i % 2)) * k, Math.min(1, (1 - uu) * 2.5));
+      }
+    } else if (f.kind === 'sweat' && g) { const m = mouthPt(g); sweat(g.x + 34 * k * g.face, headY(g) + 26 * k, u); void m; }
+    else if (f.kind === 'file' && g) { // 文件飞进嘴里
+      const m = mouthPt(g), uu = Math.min(1, u / 0.8), e = 1 - Math.pow(1 - uu, 3);
+      const x = f.fromX + (m.x - f.fromX) * e, y = f.fromY + (m.y - f.fromY) * e - Math.sin(e * Math.PI) * 50 * k;
+      if (u < 0.85) doc(x, y, (1.3 - 0.9 * e) * k, e * 9, 1);
+    } else if (f.kind === 'ghost') {
+      // 光标先在原地抖一下（被盯上；武器攻击时画个红色准星），再被打飞：沿 dir 方向飞出并旋转、变小、淡出。真实鼠标一动不动。
+      const ts = t - f.t0 - (f.delay || 0), hold = f.hold;
+      const x0 = lx(f.x), y0 = f.y - rect.y;
+      if (ts < hold) {
+        let bx = 0;
+        for (const b of f.bumps || []) { const w = ts - b; if (w >= 0 && w < 0.3) bx += -f.dir * 16 * k * Math.sin(w / 0.3 * Math.PI); }
+        const tx = x0 + bx + Math.sin(ts * 90) * 1.5;
+        if (f.lock) lockOn(x0, y0, ts, hold);
+        ghostCursor(tx, y0, 0, 1, 1);
+      } else {
+        const v = (ts - hold) / f.fly, e = 1 - Math.pow(1 - Math.min(1, v), 2.2);
+        if (f.style === 'blast') ghostCursor(x0 + f.dir * (30 + 230 * e), y0 - 420 * e + 120 * e * e, f.dir * v * 22, 1 - 0.55 * v, Math.max(0, 1 - v * v));
+        else ghostCursor(x0 + f.dir * (40 + 360 * e), y0 - 70 * e + 260 * e * e * 0.5, f.dir * v * 9, 1 - 0.5 * v, 1 - v);
+      }
+    } else if (f.kind === 'burst') burst(lx(f.x), f.y - rect.y, Math.min(1, u), 1);
+    else if (f.kind === 'shock') shock(lx(f.x), f.y - rect.y, Math.min(1, u));
+    else if (f.kind === 'boom') boom(lx(f.x), f.y - rect.y, Math.min(1, u), f.size || 1);
+    else if (f.kind === 'smoke') smoke(lx(f.x), f.y - rect.y, Math.min(1, u), f.dir || 1);
+    else if (f.kind === 'proj') proj(f, Math.min(1, u));
+    else if (f.kind === 'ghostline') { /* 预留 */ }
+  }
+
+  function say(g, text, ms, o = {}) {
+    if (!g.bubs) g.bubs = new Map();
+    const slot = o.slot || 'c', old = g.bubs.get(slot); if (old) old.el.remove();
+    const el = document.createElement('div'); el.className = 'b'; el.textContent = text;
+    const c = chars[g.cid]; el.style.setProperty('--ink', o.ink || c.ink || '#3A3418'); el.style.setProperty('--paper', o.paper || c.paper || '#FFF8E2');
+    bubblesEl.appendChild(el); g.bubs.set(slot, { el, until: ms > 0 ? now() + ms / 1000 : 0, dx: o.dx || 0 });
+  }
+  function hushAll(g) { if (g.bubs) { for (const b of g.bubs.values()) b.el.remove(); g.bubs.clear(); } }
+
+  const OPS = {
+    load: async (c) => { await loadChars(c.cids); api.event({ type: 'loaded', cids: c.cids }); },
+    rect: (c) => { rect = c.rect; },
+    spawn: (c) => {
+      const g = { gid: c.gid, cid: c.cid, x: c.x, face: c.face || 1, clip: null, t: 0, rate: 1, loop: true, z: c.z || 0 };
+      guests.set(c.gid, g); setClip(g, c.clip || 'idle');
+    },
+    play: (c) => { const g = guests.get(c.gid); if (!g) return; if (c.face) g.face = c.face; setClip(g, c.clip, c); },
+    face: (c) => { const g = guests.get(c.gid); if (g) g.face = c.face; },
+    walk: (c) => {
+      const g = guests.get(c.gid); if (!g) return;
+      const st = chars[g.cid].sprites.stand;
+      g.walk = { to: c.to, speed: c.speed }; g.face = c.to > g.x ? 1 : -1;
+      setClip(g, 'walk', { rate: Math.max(0.6, Math.min(2.2, c.speed / (st * 0.34))) });
+      g.stopClip = c.endClip;
+    },
+    slide: (c) => { const g = guests.get(c.gid); if (g) g.slide = { from: g.x, to: c.to, dur: c.dur || 0.5, t0: now() }; },
+    say: (c) => { const g = guests.get(c.gid); if (g) say(g, c.text, c.ms == null ? 2200 : c.ms, c); },
+    hush: (c) => { const g = guests.get(c.gid); if (g) hushAll(g); },
+    lean: (c) => { const g = guests.get(c.gid); if (g) g.lean = c.angle || c.dx ? { angle: c.angle || 0, dx: c.dx || 0 } : null; },
+    freeze: (c) => { const g = guests.get(c.gid); if (g) g.frozen = !!c.on; },
+    z: (c) => { const g = guests.get(c.gid); if (g) g.z = c.z; },
+    fx: (c) => {
+      const f = { ...c, t0: now(), dur: c.dur || 1.2 };
+      const g0 = c.gid ? guests.get(c.gid) : null;
+      if (c.kind === 'burst' && c.gid && g0) { const p = tipPt(g0); f.x = p.x; f.y = p.y + rect.y; }
+      if (c.from && g0) { const p = ptOfClip(g0, c.clip, c.from); f.x0 = p.x; f.y0 = p.y + rect.y; }   // 弹道起点 = 当前精灵里的“枪口 / 手”
+      if (c.at && g0) { const p = ptOfClip(g0, c.clip, c.at, [chars[g0.cid].sprites.baseline[0] - 30, chars[g0.cid].sprites.baseline[1]]); f.x = p.x; f.y = p.y + rect.y; }
+      if (c.kind === 'ghost') { f.hold = c.hold == null ? 0.26 : c.hold; f.fly = c.fly || 0.94; f.dur = f.hold + f.fly; }
+      fxs.push(f);
+    },
+    remove: (c) => { const g = guests.get(c.gid); if (!g) return; hushAll(g); guests.delete(c.gid); },
+    clear: () => { for (const g of guests.values()) hushAll(g); guests.clear(); fxs = []; },
+  };
+  api.onInit((d) => {
+    chars = {}; for (const c of d.chars) chars[c.id] = c;
+    k = d.k || 1; rect = d.rect; debug = !!d.debug; fit();
+    api.onCmd((c) => { try { const r = OPS[c.op] && OPS[c.op](c); if (r && r.catch) r.catch((e) => console.error(e)); } catch (e) { console.error('op', c.op, e); } });
+    api.ready();
+    requestAnimationFrame(frame);
+  });
+  window.__guest = { guests, get fxs() { return fxs; } };
+})();

@@ -1,0 +1,602 @@
+// 奶蛙桌宠 · 主进程
+const { app, BrowserWindow, ipcMain, screen, Tray, Menu, globalShortcut, shell, nativeImage, protocol, net } = require('electron');
+const path = require('path');
+const fs = require('fs');
+const { Store, FREQ_PRESETS } = require('./store');
+const ctxMenu = require('./contextmenu');
+const Salary = require('../shared/salary');
+const Belly = require('../shared/belly');
+const Outfit = require('../shared/outfit');
+const Bin = require('./recyclebin');
+const G = require('./geometry');
+const Locate = require('./locate');
+const Mode = require('../shared/mode');
+const Aff = require('../shared/affection');
+const Visit = require('../shared/visit');
+const Guests = require('./guests');
+const Hd = require('./hd-sprites');
+protocol.registerSchemesAsPrivileged([
+  { scheme: 'naiwa-hd', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true, bypassCSP: true } },
+]);
+
+const SHOT_DIR = process.env.NAIWA_SHOT_DIR || '';
+const DEV = !app.isPackaged;
+const BASE_W = 420, BASE_H = 480;
+// Linux 上 forward 鼠标事件不可用，整窗可点；Windows/macOS 透明处点穿
+const CLICK_THROUGH = !SHOT_DIR && process.platform !== 'linux';
+
+app.commandLine.appendSwitch('enable-unsafe-swiftshader');
+app.commandLine.appendSwitch('lang', 'zh-CN'); // 没有独显/驱动异常时也能跑 WebGL
+if (process.platform === 'win32') app.setAppUserModelId('com.valthoniss.naiwapet');
+if (SHOT_DIR) app.setPath('userData', path.join(require('os').tmpdir(), 'naiwa-shot-' + process.pid));
+else if (process.env.NAIWA_USERDATA) app.setPath('userData', process.env.NAIWA_USERDATA);   // 测试用
+
+const initialEat = ctxMenu.parseEatArg(process.argv);
+if (!SHOT_DIR && !app.requestSingleInstanceLock({ eat: initialEat })) {
+  app.quit();
+  process.exit(0);
+}
+
+let store, pet, panel, tray, guests, characters = [];
+// 假时钟（测试三种模式用）：NAIWA_CLOCK=2026-12-04T17:59:30
+let clockOffset = process.env.NAIWA_CLOCK ? (Date.parse(process.env.NAIWA_CLOCK) - Date.now()) || 0 : 0;
+const nowMs = () => Date.now() + clockOffset;
+function setClock(iso) { clockOffset = iso ? Date.parse(iso) - Date.now() : 0; for (const w of [pet, panel]) if (w && !w.isDestroyed()) w.webContents.send('clock', { offset: clockOffset }); rebuildTrayMenu(); }
+// 台词表：用户数据目录里放 naiwa-lines.json 可以整张替换
+let linesCache = null;
+function loadLines() {
+  if (linesCache) return linesCache;
+  const builtin = require('../shared/lines.json');
+  try {
+    const f = path.join(app.getPath('userData'), 'naiwa-lines.json');
+    if (fs.existsSync(f)) { const u = JSON.parse(fs.readFileSync(f, 'utf8')); if (u && Array.isArray(u.lines) && u.lines.length) { linesCache = u; return u; } }
+  } catch (e) { console.warn('[naiwa] bad naiwa-lines.json', e.message); }
+  linesCache = builtin; return builtin;
+}
+let dropHot = false, lastIgnore = true;
+let cursorTimer = null, dragTimer = null, dragOffset = null;
+let freeMove = false;            // 吃文件时允许从屏幕外走进来
+let petReady = false;
+const eatQueue = [];
+let eating = false;
+let hiddenBeforeEat = null;
+
+const asset = (...p) => path.join(__dirname, '..', 'assets', ...p);
+
+// ---------- 设置 ----------
+function settings() { return store.get(); }
+function todayMoyu() {
+  const s = settings();
+  const key = Salary.dateKey(nowMs());
+  if (s.moyu.date !== key) store.set({ moyu: { date: key, sessions: [], activeStart: null } });
+  return store.get().moyu;
+}
+function broadcast() {
+  todayMoyu();
+  const s = settings();
+  for (const w of [pet, panel]) if (w && !w.isDestroyed()) w.webContents.send('settings', s);
+  rebuildTrayMenu();
+}
+function applySettings(prev) {
+  const s = settings();
+  if (pet && !pet.isDestroyed()) {
+    if (!prev || prev.scale !== s.scale) resizePet();
+    if (!eating) { if (s.hidden) { pet.hide(); if (guests) guests.close(); } else if (!pet.isVisible()) pet.showInactive(); }
+  }
+  if (!prev || prev.launchAtStartup !== s.launchAtStartup) {
+    if (process.platform === 'win32' || process.platform === 'darwin') {
+      try { app.setLoginItemSettings({ openAtLogin: !!s.launchAtStartup, path: process.execPath, args: DEV ? [app.getAppPath()] : [] }); } catch (_) {}
+    }
+  }
+  if (!prev || prev.contextMenu !== s.contextMenu) {
+    if (s.contextMenu) ctxMenu.register(); else ctxMenu.unregister();
+  }
+}
+function updateSettings(patch) {
+  const prev = JSON.parse(JSON.stringify(settings()));
+  store.set(patch);
+  applySettings(prev);
+  broadcast();
+  return settings();
+}
+
+function toggleMoyu() {
+  const m = todayMoyu();
+  const now = nowMs();
+  // 奶蛙的反应（嘘 / 收 / 不是上班时间）由渲染进程按模式变化来做
+  if (m.activeStart) updateSettings({ moyu: { sessions: [...m.sessions, { start: m.activeStart, end: now }], activeStart: null } });
+  else updateSettings({ moyu: { activeStart: now } });
+}
+
+// ---------- 窗口 ----------
+function petSize() { const k = settings().scale || 1; return { w: Math.round(BASE_W * k), h: Math.round(BASE_H * k) }; }
+function sendPet(ch, data) { if (pet && !pet.isDestroyed()) pet.webContents.send(ch, data); }
+
+function createPet() {
+  const { w, h } = petSize();
+  const wa = screen.getPrimaryDisplay().workArea;
+  pet = new BrowserWindow({
+    width: w, height: h,
+    x: Math.round(wa.x + wa.width * 0.72), y: wa.y + wa.height - h,
+    transparent: !SHOT_DIR, backgroundColor: SHOT_DIR ? '#efe6cf' : '#00000000',
+    frame: false, resizable: false, movable: true, hasShadow: false, skipTaskbar: true,
+    alwaysOnTop: true, focusable: !!SHOT_DIR, fullscreenable: false, maximizable: false, minimizable: false,
+    show: false, title: '奶蛙桌宠', icon: asset('icon.png'),
+    webPreferences: {
+      preload: path.join(__dirname, 'preload-pet.js'),
+      contextIsolation: true, nodeIntegration: false, sandbox: false, backgroundThrottling: false,
+    },
+  });
+  lockPetSize();
+  pet.setAlwaysOnTop(true, 'screen-saver');
+  // 跨显示器（不同缩放）后：重新锁尺寸、夹回屏幕、通知渲染进程按新 DPR 重画
+  let movedT = null;
+  pet.on('moved', () => { if (dragTimer) return; clearTimeout(movedT); movedT = setTimeout(() => settlePet('moved'), 250); });
+  pet.on('resize', () => {
+    if (placing) return;
+    setImmediate(() => {
+      if (!pet || pet.isDestroyed() || placing) return;
+      const { w, h } = petSize(); const b = pet.getBounds();
+      if (G.sizeDrifted(b, { width: w, height: h }, 1)) { if (process.env.NAIWA_DEBUG) console.log('[naiwa] size drift', b.width, b.height, '→', w, h); placePet(b.x, b.y); }
+    });
+  });
+  if (CLICK_THROUGH) pet.setIgnoreMouseEvents(true, { forward: true });
+  pet.loadFile(path.join(__dirname, '..', 'renderer', 'pet', 'index.html'), { query: SHOT_DIR ? { shot: '1' } : {} });
+  pet.once('ready-to-show', () => { if (!settings().hidden || SHOT_DIR) pet.showInactive(); });
+  // 隐藏 / 再显示之后：清掉主进程残留的拖拽定时器，重置点穿状态，并让渲染进程丢掉按下状态
+  const resetInput = () => {
+    clearInterval(dragTimer); dragTimer = null; freeMove = false; dropHot = false; lastIgnore = true;
+    if (pet && !pet.isDestroyed()) { if (CLICK_THROUGH) pet.setIgnoreMouseEvents(true, { forward: true }); sendPet('pet:reset', {}); }
+  };
+  pet.on('show', resetInput); pet.on('hide', resetInput);
+  pet.on('closed', () => { pet = null; });
+  if (process.env.NAIWA_DEBUG) {
+    pet.webContents.on('console-message', (_e, level, msg, line, src) => console.log(`[pet:${level}] ${msg} (${src}:${line})`));
+    pet.webContents.on('render-process-gone', (_e, d) => console.log('[pet] render-process-gone', d));
+  }
+  startCursorTicker(50);
+}
+
+// 窗口尺寸永远是固定的 DIP 值：最小 = 最大 = 目标尺寸；每次移动都显式带上宽高
+function lockPetSize() {
+  if (!pet) return;
+  const { w, h } = petSize();
+  pet.setResizable(true);            // Windows 上 resizable=false 时 setMinimumSize/setSize 偶尔不生效
+  pet.setMinimumSize(w, h); pet.setMaximumSize(w, h);
+  pet.setResizable(false);
+}
+// 身体（脚底附近）在窗口里的矩形：夹取时只保证这一块在工作区里
+function petAnchor() { const k = settings().scale || 1; return { x: Math.round(140 * k), y: Math.round(280 * k), width: Math.round(140 * k), height: Math.round(190 * k) }; }
+let placing = false;
+function placePet(x, y, opts = {}) {
+  if (!pet || pet.isDestroyed() || placing) return pet && !pet.isDestroyed() ? pet.getBounds() : null;
+  placing = true;
+  try { return placePetInner(x, y, opts); } finally { placing = false; }
+}
+function placePetInner(x, y, opts) {
+  const { w, h } = petSize();
+  const size = { width: w, height: h };
+  let p = opts.noClamp ? { x, y } : G.clampPetPosition({ x, y }, size, screen.getAllDisplays(), petAnchor(), opts.free || freeMove);
+  const a = petAnchor();
+  const disp = screen.getDisplayNearestPoint({ x: Math.round(p.x + a.x + a.width / 2), y: Math.round(p.y + a.y + a.height / 2) });
+  const sf = disp.scaleFactor;
+  const y0 = p.y;
+  p = G.snapToDeviceGrid(p, sf);
+  // 对齐像素格时别把窗口底边推出屏幕（见 geometry.clampPetPosition）
+  const step = G.deviceGridStep(sf);
+  if (!opts.noClamp && !(opts.free || freeMove) && p.y > y0 && p.y + h > disp.bounds.y + disp.bounds.height) p.y -= step;
+  const nb = G.fixedBounds(p, size);
+  pet.setBounds(nb);
+  // Electron 已知问题：跨不同 scaleFactor 的显示器 setBounds/setPosition 后窗口尺寸被按比例改掉 → 再设一次
+  let b = pet.getBounds();
+  if (G.sizeDrifted(b, size)) { pet.setBounds(nb); b = pet.getBounds(); }
+  return b;
+}
+function settlePet(why) {
+  if (!pet || pet.isDestroyed()) return;
+  const b0 = pet.getBounds();
+  const b = placePet(b0.x, b0.y);
+  const d = screen.getDisplayMatching(b);
+  if (process.env.NAIWA_DEBUG) console.log('[naiwa] settle', why, JSON.stringify(b0), '→', JSON.stringify(b), 'sf', d.scaleFactor);
+  sendPet('pet:bounds', { ...b, scaleFactor: d.scaleFactor, workArea: d.workArea });
+}
+function resizePet() {
+  if (!pet) return;
+  lockPetSize();
+  const { w, h } = petSize();
+  const b = pet.getBounds();
+  const bottom = b.y + b.height;
+  placePet(b.x, bottom - h);
+  settlePet('resize');
+}
+
+function startCursorTicker(ms) {
+  clearInterval(cursorTimer);
+  cursorTimer = setInterval(() => {
+    if (!pet || pet.isDestroyed() || !pet.isVisible()) return;
+    const c = screen.getCursorScreenPoint();
+    const b = pet.getBounds();
+    pet.webContents.send('cursor', { cx: c.x, cy: c.y, wx: b.x, wy: b.y });
+    if (guests && guests.alive) guests.sync();
+  }, ms);
+}
+
+function createPanel(tab) {
+  if (panel && !panel.isDestroyed()) {
+    panel.webContents.send('panel:tab', tab || 'wage');
+    panel.show(); panel.focus();
+    return;
+  }
+  const wa = screen.getPrimaryDisplay().workArea;
+  const W = 440, H = 660;
+  panel = new BrowserWindow({
+    width: W, height: H,
+    x: Math.round(wa.x + wa.width - W - 24), y: Math.round(wa.y + Math.max(16, (wa.height - H) / 2)),
+    frame: false, transparent: false, backgroundColor: '#FFF6DD', resizable: false, maximizable: false,
+    fullscreenable: false, title: '奶蛙桌宠 · 设置', icon: asset('icon.png'), show: false,
+    webPreferences: { preload: path.join(__dirname, 'preload-panel.js'), contextIsolation: true, nodeIntegration: false, sandbox: false },
+  });
+  panel.loadFile(path.join(__dirname, '..', 'renderer', 'panel', 'index.html'), { query: { tab: tab || 'wage' } });
+  panel.once('ready-to-show', () => panel.show());
+  panel.on('closed', () => { panel = null; });
+}
+
+// ---------- 托盘 / 菜单 ----------
+const ACTIONS = [
+  ['laugh', '捧腹狂笑'], ['sideEye', '惊鸿一瞥'], ['mabu', '马步左掌右拳'], ['chin', '托腮坐下'],
+  ['tiltSmile', '歪头浅笑'], ['shock', '抱头震惊'], ['thumb', '伸拇指'], ['wave', '挥手'], ['shrug', '耸肩'],
+  ['runFall', '奔跑摔倒大笑'], ['nap', '打盹'], ['angry', '气鼓鼓'], ['point', '指一指'], ['walk', '溜达一圈'],
+  ['shh', '嘘'], ['stretch', '单脚拉伸'], ['pose', '我摆好了'], ['slap', '扇自己'], ['selfie', '对镜自拍'],
+  ['scratch', '抠头'], ['salute', '报到敬礼'], ['squat', '蹲坐发呆'],
+  ['lookout', '把风（左右看）'], ['umbrella', '撑伞从天而降'], ['rest', '去睡一觉（休息）'],
+];
+const INTERACTIONS = [
+  ['feed', '投喂'], ['punch', '打一拳'], ['pat', '摸摸头'], ['poke', '戳肚子'], ['tickle', '挠痒痒'], ['photo', '给它拍照'], ['lull', '哄睡'],
+];
+const FOODS = [['bottle', '奶瓶'], ['cookie', '饼干'], ['melon', '西瓜'], ['random', '随便来点']];
+function actionItems() { return ACTIONS.map(([n, l]) => ({ label: l, click: () => sendPet('pet:play', { name: n }) })); }
+function interactItems() {
+  return INTERACTIONS.map(([n, l]) => (n === 'feed'
+    ? { label: l, submenu: FOODS.map(([f, fl]) => ({ label: fl, click: () => sendPet('pet:interact', { name: 'feed', food: f }) })) }
+    : { label: l, click: () => sendPet('pet:interact', { name: n }) }));
+}
+// ---------- 衣柜 / 回收站肚子 ----------
+let belly = { count: 0, bytes: 0, level: 0 };
+function wardrobeItem() {
+  const cur = settings().outfit || 'auto';
+  const auto = Outfit.byDate(new Date(nowMs()));
+  const set = (v) => { updateSettings({ outfit: v }); };
+  return { label: '衣柜', submenu: [
+    { label: `自动（按日期${auto ? '：' + Outfit.OUTFITS.find((o) => o.id === auto).name : '：现在没有特别的'}）`, type: 'radio', checked: cur === 'auto', click: () => set('auto') },
+    ...Outfit.OUTFITS.map((o) => ({ label: o.name, type: 'radio', checked: cur === o.id, click: () => set(o.id) })),
+    { label: '什么都不戴', type: 'radio', checked: cur === 'none', click: () => set('none') },
+  ] };
+}
+function friendsItem() {
+  const have = new Set(characters.map((c) => c.id));
+  const ok = (k) => Visit.KIND_CHARS[k].every((id) => have.has(id));
+  return { label: '叫朋友来', submenu: [
+    { label: '随便来一个', enabled: characters.length > 0, click: () => sendPet('pet:visit', { kind: 'random' }) },
+    ...Visit.KINDS.map((k) => ({ label: Visit.KIND_LABEL[k], enabled: ok(k), click: () => sendPet('pet:visit', { kind: k }) })),
+    { type: 'separator' },
+    { label: '奶猪和奶桃（亲密时间）', enabled: ok('couple') && have.has('couple') && settings().intimate !== false, click: () => sendPet('pet:visit', { kind: 'couple', intimate: true }) },
+    { label: '西格玛奶蛙（武器日）', enabled: ok('sigma'), click: () => sendPet('pet:visit', { kind: 'sigma', weapons: true }) },
+  ] };
+}
+function spitItem() {
+  return { label: `吐出来（打开回收站）· 肚子${Belly.LABEL[belly.level]}`, click: () => { Bin.open(shell); sendPet('belly:spit', { level: belly.level }); setTimeout(pollBin, 6000); } };
+}
+let binTimer = null;
+async function pollBin() {
+  try {
+    const r = await Bin.query();
+    if (!r) return;
+    const level = Belly.level(r.count, r.bytes);
+    const changed = level !== belly.level || r.count !== belly.count;
+    belly = { count: r.count, bytes: r.bytes, level };
+    if (changed) { sendPet('belly', belly); rebuildTrayMenu(); }
+    if (process.env.NAIWA_DEBUG && changed) console.log('[naiwa] belly', JSON.stringify(belly));
+  } catch (_) { /* 下次再说 */ }
+}
+function startBinPoll() { pollBin(); binTimer = setInterval(pollBin, process.env.NAIWA_BIN_POLL_MS ? +process.env.NAIWA_BIN_POLL_MS : 60000); }
+
+function rebuildTrayMenu() {
+  if (!tray) return;
+  const s = settings();
+  const freqItems = Object.entries(FREQ_PRESETS).map(([k, v]) => ({
+    label: v.label, type: 'radio', checked: s.freq === k, click: () => updateSettings({ freq: k }),
+  }));
+  const actions = actionItems();
+  const moyuOn = !!(s.moyu && s.moyu.activeStart);
+  const mc = modeNow();
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: `现在：${Mode.MODE_LABEL[mc.mode]}`, enabled: false },
+    { type: 'separator' },
+    { label: s.hidden ? '叫奶蛙出来' : '让奶蛙躲起来', accelerator: 'Ctrl+Alt+N', click: () => updateSettings({ hidden: !s.hidden }) },
+    { label: moyuOn ? '摸完了（结束摸鱼）' : '开始摸鱼', accelerator: 'Ctrl+Alt+M', click: toggleMoyu },
+    { label: '摸鱼工资…', click: () => createPanel('wage') },
+    { label: '设置…', click: () => createPanel('settings') },
+    { type: 'separator' },
+    { label: '活跃度', submenu: freqItems },
+    { label: '让奶蛙做个动作', submenu: actions },
+    { label: '互动', submenu: interactItems() },
+    wardrobeItem(),
+    spitItem(),
+    { type: 'separator' },
+    { label: '退出', click: () => app.quit() },
+  ]));
+  tray.setToolTip(trayTip());
+}
+
+function modeNow() { const s = settings(); return Mode.context(s.salary, nowMs(), s.moyu); }
+function trayTip() {
+  const s = settings(); const c = modeNow();
+  const money = c.holiday ? `今天是${c.holiday}，休息` : c.status === 'off' ? '今天休息' : `今天到手 ¥${Salary.fmtMoney(c.earned)}`;
+  return `奶蛙桌宠 · ${Mode.MODE_LABEL[c.mode]}${s.hidden ? '（躲起来了）' : ''}\n${money}`;
+}
+function createTray() {
+  try {
+    const img = nativeImage.createFromPath(asset('tray.png'));
+    tray = new Tray(img);
+    tray.on('click', () => updateSettings({ hidden: !settings().hidden }));
+    tray.on('double-click', () => createPanel('wage'));
+    rebuildTrayMenu();
+    let lastMode = null;
+    setInterval(() => { if (!tray) return; tray.setToolTip(trayTip()); const m = modeNow().mode; if (m !== lastMode) { lastMode = m; rebuildTrayMenu(); } }, 20000);
+  } catch (e) { console.warn('[naiwa] tray unavailable:', e.message); }
+}
+
+function petContextMenu() {
+  const s = settings();
+  const moyuOn = !!(s.moyu && s.moyu.activeStart);
+  Menu.buildFromTemplate([
+    { label: '互动', enabled: false },
+    ...interactItems(),
+    { type: 'separator' },
+    { label: moyuOn ? '摸完了' : '开始摸鱼', click: toggleMoyu },
+    { label: '摸鱼工资…', click: () => createPanel('wage') },
+    { label: '设置…', click: () => createPanel('settings') },
+    { label: '活跃度', submenu: Object.entries(FREQ_PRESETS).map(([k, v]) => ({ label: v.label, type: 'radio', checked: s.freq === k, click: () => updateSettings({ freq: k }) })) },
+    { label: '让奶蛙做个动作', submenu: actionItems() },
+    friendsItem(),
+    wardrobeItem(),
+    spitItem(),
+    { type: 'separator' },
+    { label: '让奶蛙躲起来', click: () => updateSettings({ hidden: true }) },
+    { label: '退出', click: () => app.quit() },
+  ]).popup({ window: pet });
+}
+
+// ---------- 拖文件喂奶蛙 ----------
+/** 文件 / 文件夹大小（文件夹递归，最多数 20000 个条目、1.5 秒） */
+function statItem(p) {
+  const out = { path: p, name: path.basename(p) || p, isDir: false, bytes: 0, exists: false };
+  try {
+    const st = fs.statSync(p); out.exists = true; out.isDir = st.isDirectory();
+    if (!out.isDir) { out.bytes = st.size; return out; }
+    const t0 = Date.now(); let n = 0; const stack = [p];
+    while (stack.length && n < 20000 && Date.now() - t0 < 1500) {
+      const d = stack.pop();
+      let ents = []; try { ents = fs.readdirSync(d, { withFileTypes: true }); } catch (_) { continue; }
+      for (const e of ents) {
+        n++; const q = path.join(d, e.name);
+        if (e.isDirectory()) stack.push(q); else if (e.isFile()) { try { out.bytes += fs.statSync(q).size; } catch (_) { /* */ } }
+      }
+    }
+  } catch (_) { /* 不存在 */ }
+  return out;
+}
+// Windows 上窗口是“点穿”的：拖着文件靠近时没有 mousemove，所以主进程轮询鼠标，一进到奶蛙身体范围就让窗口能接收拖放
+
+function dropWatch() {
+  if (!CLICK_THROUGH) return;
+  setInterval(() => {
+    if (!pet || pet.isDestroyed() || !pet.isVisible() || dragTimer) return;
+    const c = screen.getCursorScreenPoint(), b = pet.getBounds(), a = petAnchor(), pad = 12;
+    const inside = c.x >= b.x + a.x - pad && c.x <= b.x + a.x + a.width + pad && c.y >= b.y + a.y - pad && c.y <= b.y + a.y + a.height + pad;
+    if (inside && !dropHot) { dropHot = true; pet.setIgnoreMouseEvents(false); }
+    else if (!inside && dropHot) { dropHot = false; if (lastIgnore) pet.setIgnoreMouseEvents(true, { forward: true }); }
+  }, 120);
+}
+
+// ---------- 召唤奶蛙吃掉文件 ----------
+let activeEat = null;
+function enqueueEat(p) {
+  if (!p) return;
+  const full = path.resolve(p);
+  let isDir = false, exists = true;
+  try { isDir = fs.statSync(full).isDirectory(); } catch (_) { exists = false; }
+  const c = screen.getCursorScreenPoint();
+  const d = screen.getDisplayNearestPoint(c);
+  const req = { id: Date.now() + Math.random(), path: full, name: path.basename(full) || full, isDir, exists, x: c.x, y: c.y, workArea: d.workArea,
+    side: c.x < d.bounds.x + d.bounds.width / 2 ? 'left' : 'right', src: 'cursor', locating: exists && (process.platform === 'win32' || !!process.env.NAIWA_FAKE_LOCATE) };
+  eatQueue.push(req);
+  // 同时去找真正的图标位置（桌面 / 资源管理器），找到了再告诉渲染进程改目标
+  if (req.locating) {
+    const t0 = Date.now();
+    Locate.runHelper(full, 3000).then((r) => {
+      req.locating = false;
+      if (process.env.NAIWA_DEBUG) console.log('[naiwa] locate', Date.now() - t0, 'ms', JSON.stringify(r));
+      if (!r.ok) { if (activeEat === req) sendPet('eat:target', { id: req.id, found: false }); return; }
+      const dip = Locate.rectToDip(r.rect, screen);
+      const cx = dip.x + dip.width / 2, cy = dip.y + dip.height / 2;
+      const dd = screen.getDisplayNearestPoint({ x: Math.round(cx), y: Math.round(cy) });
+      Object.assign(req, { x: cx, y: cy, rect: dip, workArea: dd.workArea, side: G.chooseSide(dip, dd.workArea, 300 * (settings().scale || 1)), src: r.src });
+      if (activeEat === req) sendPet('eat:target', { id: req.id, found: true, x: cx, y: cy, rect: dip, workArea: dd.workArea, side: req.side, src: r.src });
+    });
+  }
+  pumpEat();
+}
+function pumpEat() {
+  if (eating || !petReady || !eatQueue.length) return;
+  eating = true;
+  const req = eatQueue.shift();
+  activeEat = req;
+  hiddenBeforeEat = settings().hidden;
+  if (!pet.isVisible()) pet.showInactive();
+  sendPet('eat:request', req);
+}
+
+// ---------- IPC ----------
+function affect(ev) {
+  const cur = settings().affection;
+  const next = Aff.apply(cur, String(ev), nowMs());
+  if (process.env.NAIWA_DEBUG) console.log('[aff]', ev, cur && cur.value, '→', next.value);
+  updateSettings({ affection: next });
+}
+function affDecay() {
+  const cur = settings().affection, next = Aff.decay(cur, nowMs());
+  if (JSON.stringify(cur) !== JSON.stringify(next)) updateSettings({ affection: next });
+}
+function setupGuests() {
+  characters = Guests.loadCharacters(path.join(__dirname, '..', 'characters'), Hd.charSpriteDir);
+  guests = new Guests.GuestHost({
+    getPet: () => pet, getScale: () => settings().scale || 1, enabled: () => !SHOT_DIR, chars: () => characters, debug: !!process.env.NAIWA_DEBUG,
+    onAbort: () => sendPet('guest:abort', {}),
+  });
+  if (process.env.NAIWA_DEBUG) console.log('[naiwa] characters:', characters.map((c) => c.id).join(','), characters[0] && characters[0].base);
+}
+function setupIpc() {
+  ipcMain.on('pet:ready', (e) => {
+    petReady = true;
+    e.sender.send('settings', settings());
+    e.sender.send('pet:bounds', pet.getBounds());
+    e.sender.send('belly', belly);
+    pumpEat();
+  });
+  ipcMain.handle('pet:init', () => ({ settings: settings(), bounds: pet.getBounds(), presets: FREQ_PRESETS, shot: !!SHOT_DIR, lines: loadLines(), clockOffset, dropTest: process.env.NAIWA_DROP || '', autoConfirm: process.env.NAIWA_AUTOCONFIRM || '', visitTest: process.env.NAIWA_VISIT || '', weaponSeq: process.env.NAIWA_WEAPONS || '', duoSeq: process.env.NAIWA_DUO || '', debug: !!process.env.NAIWA_DEBUG, hdPetBase: Hd.status().petBase, hdSprites: Hd.status().active }));
+  ipcMain.on('pet:setIgnore', (_e, ignore) => {
+    if (!pet || !CLICK_THROUGH) return;
+    lastIgnore = !!ignore;
+    if (dropHot) return;
+    if (ignore) pet.setIgnoreMouseEvents(true, { forward: true }); else pet.setIgnoreMouseEvents(false);
+  });
+  ipcMain.on('pet:move', (_e, { x, y, free }) => {
+    if (!pet || dragTimer) return;
+    placePet(x, y, { free: !!free });
+  });
+  ipcMain.handle('pet:workArea', (_e, pt) => {
+    const b = pet.getBounds();
+    const p = pt || { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+    // 用身体中心判断当前在哪块屏幕上（走路/跑都限制在这块屏的工作区内）
+    const a = petAnchor();
+    const q = pt || { x: b.x + a.x + a.width / 2, y: b.y + a.y + a.height / 2 };
+    void p;
+    return screen.getDisplayNearestPoint({ x: Math.round(q.x), y: Math.round(q.y) }).workArea;
+  });
+  // 拖拽完全在主进程做：用光标 DIP 坐标的增量移动窗口，每步都带固定宽高，并夹在显示器工作区里
+  ipcMain.on('pet:dragStart', () => {
+    if (!pet) return;
+    const c = screen.getCursorScreenPoint(); const b = pet.getBounds();
+    dragOffset = { cx: c.x, cy: c.y, bx: b.x, by: b.y };
+    let lastSf = screen.getDisplayMatching(b).scaleFactor;
+    clearInterval(dragTimer);
+    dragTimer = setInterval(() => {
+      if (!pet || pet.isDestroyed()) return;
+      const c2 = screen.getCursorScreenPoint();
+      const nb = placePet(dragOffset.bx + (c2.x - dragOffset.cx), dragOffset.by + (c2.y - dragOffset.cy));
+      if (!nb) return;
+      const d = screen.getDisplayMatching(nb);
+      pet.webContents.send('cursor', { cx: c2.x, cy: c2.y, wx: nb.x, wy: nb.y, drag: true });
+      if (d.scaleFactor !== lastSf) { lastSf = d.scaleFactor; sendPet('pet:bounds', { ...nb, scaleFactor: d.scaleFactor, workArea: d.workArea }); }
+    }, 16);
+  });
+  ipcMain.on('pet:dragEnd', () => {
+    clearInterval(dragTimer); dragTimer = null;
+    settlePet('dragEnd');
+  });
+  ipcMain.on('pet:freeMove', (_e, v) => { freeMove = !!v; if (!v) settlePet('freeMoveOff'); });
+  ipcMain.on('pet:contextMenu', petContextMenu);
+  ipcMain.on('pet:openPanel', (_e, tab) => createPanel(tab));
+  ipcMain.handle('eat:stat', (_e, paths) => (Array.isArray(paths) ? paths : []).slice(0, 200).map(statItem));
+  ipcMain.handle('eat:confirm', async (_e, p) => {
+    try {
+      if (!fs.existsSync(p)) return { ok: false, error: '文件已经不在了' };
+      // 永远只进回收站，绝不永久删除（NAIWA_FAKE_TRASH 只给自动化测试用：移到一个临时目录）
+      if (process.env.NAIWA_FAKE_TRASH) { fs.mkdirSync(process.env.NAIWA_FAKE_TRASH, { recursive: true }); fs.renameSync(p, path.join(process.env.NAIWA_FAKE_TRASH, path.basename(p))); } else
+      await shell.trashItem(p);
+      setTimeout(pollBin, 800);
+      if (process.env.NAIWA_DEBUG) console.log('[naiwa] trashed', p);
+      return { ok: true };
+    } catch (err) {
+      if (process.env.NAIWA_DEBUG) console.log('[naiwa] trash failed', p, err && err.message);
+      return { ok: false, error: String(err && err.message || err) };
+    }
+  });
+  ipcMain.on('eat:done', () => {
+    if (process.env.NAIWA_DEBUG) console.log('[naiwa] eat flow done');
+    eating = false; activeEat = null; freeMove = false;
+    if (hiddenBeforeEat && pet) pet.hide();
+    hiddenBeforeEat = null;
+    pumpEat();
+  });
+
+  ipcMain.handle('settings:get', () => { todayMoyu(); return { settings: settings(), presets: FREQ_PRESETS, platform: process.platform, version: app.getVersion(), clockOffset, hdSprites: Hd.status().active }; });
+  ipcMain.handle('settings:set', (_e, patch) => updateSettings(patch));
+  ipcMain.handle('moyu:toggle', () => { toggleMoyu(); return settings(); });
+  ipcMain.handle('moyu:reset', () => updateSettings({ moyu: { date: Salary.dateKey(nowMs()), sessions: [], activeStart: null } }));
+  ipcMain.on('panel:close', () => panel && panel.close());
+  ipcMain.on('panel:minimize', () => panel && panel.minimize());
+  ipcMain.on('app:quit', () => app.quit());
+  ipcMain.on('pet:play', (_e, a) => sendPet('pet:play', a));
+  // ----- v1.5 奶家人 -----
+  ipcMain.handle('chars:get', () => characters);
+  ipcMain.on('guest:cmd', (_e, c) => {
+    if (!c) return;
+    if (c.op === 'open') { guests.open(); guests.sync(); } else if (c.op === 'close') guests.close(); else guests.send(c);
+  });
+  ipcMain.on('guest:ready', () => guests.markReady());
+  ipcMain.on('guest:event', (_e, d) => sendPet('guest:event', d));
+  ipcMain.on('aff:event', (_e, ev) => affect(ev));
+}
+
+function registerShortcuts() {
+  try {
+    globalShortcut.register('Control+Alt+N', () => updateSettings({ hidden: !settings().hidden }));
+    globalShortcut.register('Control+Alt+M', toggleMoyu);
+    globalShortcut.register('Control+Alt+Y', () => createPanel('wage'));
+  } catch (_) {}
+}
+
+// ---------- 启动 ----------
+app.on('second-instance', (_e, argv, _cwd, extra) => {
+  const p = (extra && extra.eat) || ctxMenu.parseEatArg(argv);
+  if (p) enqueueEat(p);
+  else updateSettings({ hidden: false });
+});
+
+app.whenReady().then(async () => {
+  store = new Store(app.getPath('userData'));
+  Hd.activate(app, protocol, net);
+  setupGuests();
+  if (SHOT_DIR) { setupIpc(); return require('./shot').run({ store, setClock, createPet, createPanel, getPet: () => pet, getPanel: () => panel, sendPet, updateSettings, enqueueEat }); }
+  setupIpc();
+  todayMoyu();
+  affDecay(); setInterval(affDecay, 30 * 60 * 1000);
+  createPet();
+  createTray();
+  startBinPoll();
+  dropWatch();
+  registerShortcuts();
+  applySettings(null);
+  if (!settings().firstRunDone) {
+    store.set({ firstRunDone: true });
+    setTimeout(() => sendPet('pet:play', { name: 'wave', say: '报告！奶蛙就位。' }), 1500);
+  }
+  if (initialEat) enqueueEat(initialEat);
+  // 显示器变化（插拔、改缩放、改分辨率）：把奶蛙找回来并按新 DPI 重画
+  screen.on('display-metrics-changed', () => settlePet('metrics'));
+  screen.on('display-removed', () => setTimeout(() => settlePet('removed'), 200));
+  screen.on('display-added', () => setTimeout(() => settlePet('added'), 200));
+  if (process.env.NAIWA_INTERACT_TEST) { // 开发用：依次触发每个右键互动
+    let i = 0; const list = INTERACTIONS.map(([n]) => n);
+    const tick = () => { if (i < list.length) { sendPet('pet:interact', { name: list[i++], food: 'random' }); setTimeout(tick, 6500); } };
+    setTimeout(tick, 5000);
+  }
+  if (process.env.NAIWA_OPACITYTEST) require('./opacitytest').run({ getPet: () => pet, updateSettings, settings, getDragTimer: () => dragTimer });
+  if (process.env.NAIWA_DRAGTEST) require('./dragtest').run({ getPet: () => pet, placePet, petSize, settlePet, screen });
+});
+
+app.on('will-quit', () => { globalShortcut.unregisterAll(); });
+app.on('window-all-closed', () => { /* 桌宠常驻，靠托盘退出 */ });
+

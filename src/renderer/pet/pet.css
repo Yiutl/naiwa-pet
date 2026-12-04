@@ -1,0 +1,56 @@
+:root { --k: 1; --ink: #3A3418; --paper: #FFF8E2; --olive: #6B7A3A; --butter: #F8D060; --leaf: #83CC73; }
+html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: transparent;
+  font-family: "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "Noto Sans SC", sans-serif;
+  user-select: none; -webkit-user-select: none; cursor: default; }
+body.shot { background: radial-gradient(120% 90% at 50% 20%, #fbf3dc 0%, #efe3c2 100%); }
+#stage { position: absolute; inset: 0; }
+/* #c / #fx 是离屏缓冲（命中检测读 #c 的原始 alpha）；真正显示的是 #view，透明度只在合成到 #view 时乘上去 */
+#c { position: absolute; left: 0; top: 0; display: block; visibility: hidden; }
+#view { position: absolute; left: 0; top: 0; display: block; pointer-events: none; z-index: 11; }
+#fx { position: absolute; left: 0; top: 0; display: block; pointer-events: none; z-index: 12; visibility: hidden; }
+#fileIcon.real svg { opacity: 0; }
+#fileIcon.real::before { width: 72px; height: 72px; margin: -36px 0 0 -36px; border-width: 3px; }
+
+#bubble { position: absolute; left: 0; top: 0; max-width: calc(230px * var(--k)); min-width: calc(40px * var(--k));
+  background: var(--paper); color: var(--ink); border: calc(2px * var(--k)) solid var(--ink);
+  border-radius: calc(14px * var(--k)); padding: calc(6px * var(--k)) calc(11px * var(--k));
+  font-size: calc(15px * var(--k)); font-weight: 700; line-height: 1.35; letter-spacing: 0.02em;
+  box-shadow: calc(3px * var(--k)) calc(3px * var(--k)) 0 rgba(58,52,24,0.85);
+  animation: pop 160ms ease-out; z-index: 20; }
+#bubble::after { content: ""; position: absolute; left: var(--tail, 50%); bottom: calc(-9px * var(--k)); width: calc(12px * var(--k)); height: calc(12px * var(--k));
+  background: var(--paper); border-right: calc(2px * var(--k)) solid var(--ink); border-bottom: calc(2px * var(--k)) solid var(--ink);
+  transform: translateX(-50%) rotate(45deg); }
+#bubble.sleep { font-style: italic; font-weight: 600; color: #6d6a5a; border-style: dashed; box-shadow: none; }
+#bubble.ask { padding: calc(8px * var(--k)) calc(12px * var(--k)) calc(10px * var(--k)); min-width: calc(170px * var(--k)); }
+#bubble.ask #bubbleText { font-size: calc(17px * var(--k)); }
+.fname { margin-top: calc(3px * var(--k)); font-size: calc(12px * var(--k)); font-weight: 500; color: #5b5435;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: calc(200px * var(--k)); }
+.btns { display: flex; gap: calc(8px * var(--k)); margin-top: calc(8px * var(--k)); }
+.btns button { flex: 1; font: inherit; font-size: calc(14px * var(--k)); font-weight: 700; cursor: pointer;
+  border: calc(2px * var(--k)) solid var(--ink); border-radius: calc(10px * var(--k)); padding: calc(5px * var(--k)) 0;
+  min-height: calc(32px * var(--k)); transition: transform 120ms ease, box-shadow 120ms ease; }
+.btns .yes { background: var(--butter); color: var(--ink); box-shadow: 0 calc(3px * var(--k)) 0 var(--ink); }
+.btns .no { background: #fff; color: var(--ink); box-shadow: 0 calc(3px * var(--k)) 0 var(--ink); }
+.btns button:hover { transform: translateY(-1px); }
+.btns button:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--ink); }
+.btns button:focus-visible { outline: 3px solid var(--leaf); outline-offset: 2px; }
+
+#fileIcon { position: absolute; transform: translate(-50%, -50%); z-index: 10; filter: drop-shadow(0 2px 0 rgba(58,52,24,.5)); }
+#fileIcon .doc { fill: #fff; stroke: var(--ink); stroke-width: 2.5; stroke-linejoin: round; }
+#fileIcon .fold { fill: #e9e2c8; stroke: var(--ink); stroke-width: 2.5; stroke-linejoin: round; }
+#fileIcon .lines { stroke: #9a9478; stroke-width: 2.5; stroke-linecap: round; }
+#fileIcon.folder .doc { fill: #ffd67a; }
+#fileIcon::before { content: ""; position: absolute; left: 50%; top: 50%; width: 56px; height: 56px; margin: -28px 0 0 -28px;
+  border-radius: 50%; border: 2px dashed var(--olive); animation: spin 4s linear infinite; opacity: .7; }
+
+#chip { position: absolute; left: 50%; top: calc(8px * var(--k)); transform: translateX(-50%); white-space: nowrap;
+  background: var(--ink); color: #FFE9A8; border-radius: 999px; padding: calc(4px * var(--k)) calc(10px * var(--k));
+  font-size: calc(12px * var(--k)); font-weight: 700; font-family: "Bahnschrift", "DIN Alternate", "Microsoft YaHei UI", "Noto Sans CJK SC", sans-serif;
+  font-variant-numeric: tabular-nums; letter-spacing: .02em; z-index: 15; }
+
+@keyframes pop { from { transform: scale(.85); opacity: 0; } }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { #bubble { animation: none; } #fileIcon::before { animation: none; } }
+#bubbleText { white-space: pre-wrap; word-break: break-all; }
+
+body.dropover #c { filter: drop-shadow(0 0 10px rgba(255,200,60,.95)); }

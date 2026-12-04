@@ -1,0 +1,1192 @@
+{
+ "version": 1,
+ "note": "奶蛙台词表。on=触发方式(idle/click/hover/wake/sleep/enter:*/exit:moyu/float/land/lookout)，其余字段都是条件；数值条件写成 [最小, 最大)。可放一份 naiwa-lines.json 到用户数据目录覆盖。",
+ "lines": [
+  {
+   "t": "上班。",
+   "mode": "work"
+  },
+  {
+   "t": "……在上班。别看我。",
+   "mode": "work"
+  },
+  {
+   "t": "今天已经赚了¥{earned}。继续。",
+   "mode": "work"
+  },
+  {
+   "t": "离下班还有{left}。忍。",
+   "mode": "work"
+  },
+  {
+   "t": "键盘声，挺好听。",
+   "mode": "work"
+  },
+  {
+   "t": "工位是我的家。……不是。",
+   "mode": "work"
+  },
+  {
+   "t": "我也在努力。努力站着。",
+   "mode": "work"
+  },
+  {
+   "t": "报告，奶蛙在岗。",
+   "mode": "work"
+  },
+  {
+   "t": "老板画的饼，我吃了。没饱。",
+   "mode": "work"
+  },
+  {
+   "t": "喝口水。",
+   "mode": "work"
+  },
+  {
+   "t": "这个需求，很需求。",
+   "mode": "work"
+  },
+  {
+   "t": "开会了吗。没开就好。",
+   "mode": "work"
+  },
+  {
+   "t": "一分钟¥{perMin}。在动。",
+   "mode": "work"
+  },
+  {
+   "t": "要不要摸会儿鱼。我什么都没说。",
+   "mode": "work"
+  },
+  {
+   "t": "你在忙。我在看你忙。",
+   "mode": "work"
+  },
+  {
+   "t": "加油。不加班的那种加油。",
+   "mode": "work"
+  },
+  {
+   "t": "今天进度{pct}。",
+   "mode": "work"
+  },
+  {
+   "t": "早。打工。",
+   "mode": "work",
+   "part": [
+    "早上",
+    "上午"
+   ]
+  },
+  {
+   "t": "上午的脑子，还没开机。",
+   "mode": "work",
+   "part": "上午"
+  },
+  {
+   "t": "下午了。眼皮好重。",
+   "mode": "work",
+   "part": "下午"
+  },
+  {
+   "t": "下午三点，最困。",
+   "mode": "work",
+   "hour": [
+    14,
+    16
+   ]
+  },
+  {
+   "t": "刚开工。赚了¥{earned}。不多。",
+   "mode": "work",
+   "pct": [
+    0,
+    0.1
+   ],
+   "w": 1.5
+  },
+  {
+   "t": "早饭钱，回本了。",
+   "mode": "work",
+   "pct": [
+    0.1,
+    0.2
+   ],
+   "w": 1.5
+  },
+  {
+   "t": "过半了。今天。",
+   "mode": "work",
+   "pct": [
+    0.5,
+    0.6
+   ],
+   "w": 2
+  },
+  {
+   "t": "最后一点了。撑住。",
+   "mode": "work",
+   "pct": [
+    0.9,
+    1.01
+   ],
+   "w": 2
+  },
+  {
+   "t": "还有{left}。收拾东西了吗。",
+   "mode": "work",
+   "leftMin": [
+    10,
+    30
+   ],
+   "w": 2.5
+  },
+  {
+   "t": "倒数。别接新活。",
+   "mode": "work",
+   "leftMin": [
+    0,
+    10
+   ],
+   "w": 3
+  },
+  {
+   "t": "快了快了。还有{left}。",
+   "mode": "work",
+   "leftMin": [
+    0,
+    30
+   ],
+   "w": 2
+  },
+  {
+   "t": "周一。不想说话。",
+   "mode": "work",
+   "dow": 1,
+   "w": 2
+  },
+  {
+   "t": "周三。一半了。",
+   "mode": "work",
+   "dow": 3
+  },
+  {
+   "t": "周五。坚持住。",
+   "mode": "work",
+   "dow": 5,
+   "w": 2
+  },
+  {
+   "t": "周五下午，心已经下班了。",
+   "mode": "work",
+   "dow": 5,
+   "part": [
+    "下午",
+    "傍晚"
+   ],
+   "w": 3
+  },
+  {
+   "t": "周末还上班？……抱抱。",
+   "mode": "work",
+   "weekend": true,
+   "w": 3
+  },
+  {
+   "t": "夜班。辛苦了。我陪你。",
+   "mode": "work",
+   "part": [
+    "深夜",
+    "晚上"
+   ],
+   "w": 3
+  },
+  {
+   "t": "嘘。在摸。",
+   "mode": "moyu"
+  },
+  {
+   "t": "摸了{moyu}，赚了¥{moyuEarned}。",
+   "mode": "moyu"
+  },
+  {
+   "t": "这{moyu}，老板买单。哟齁齁齁",
+   "mode": "moyu"
+  },
+  {
+   "t": "我把风。你继续。",
+   "mode": "moyu"
+  },
+  {
+   "t": "老板来了？！……没有。",
+   "mode": "moyu"
+  },
+  {
+   "t": "左边没人。右边没人。",
+   "mode": "moyu"
+  },
+  {
+   "t": "摸鱼的钱，最香。",
+   "mode": "moyu"
+  },
+  {
+   "t": "带薪发呆，是门艺术。",
+   "mode": "moyu"
+  },
+  {
+   "t": "嘘——有脚步声。……是我的。",
+   "mode": "moyu"
+  },
+  {
+   "t": "再摸五分钟。就五分钟。",
+   "mode": "moyu"
+  },
+  {
+   "t": "工作群在闪。别看。",
+   "mode": "moyu"
+  },
+  {
+   "t": "哟齁齁齁",
+   "mode": "moyu"
+  },
+  {
+   "t": "你摸鱼，我放哨。分工明确。",
+   "mode": "moyu"
+  },
+  {
+   "t": "摸鱼赚的¥{moyuEarned}，分我一半。",
+   "mode": "moyu"
+  },
+  {
+   "t": "屏幕切回去的快捷键，记得吗。",
+   "mode": "moyu"
+  },
+  {
+   "t": "刚开摸。别慌。",
+   "mode": "moyu",
+   "moyuMin": [
+    0,
+    3
+   ],
+   "w": 2
+  },
+  {
+   "t": "摸了{moyu}了。专业。",
+   "mode": "moyu",
+   "moyuMin": [
+    30,
+    90
+   ],
+   "w": 2
+  },
+  {
+   "t": "{moyu}了。这已经是带薪休假。",
+   "mode": "moyu",
+   "moyuMin": [
+    90,
+    100000
+   ],
+   "w": 3
+  },
+  {
+   "t": "快下班了还摸？……对，就该摸。",
+   "mode": "moyu",
+   "leftMin": [
+    0,
+    30
+   ],
+   "w": 2.5
+  },
+  {
+   "t": "周五摸鱼，天经地义。",
+   "mode": "moyu",
+   "dow": 5,
+   "w": 2
+  },
+  {
+   "t": "周一就开摸。有前途。",
+   "mode": "moyu",
+   "dow": 1,
+   "w": 2
+  },
+  {
+   "t": "下班了。工资已到账（心里）。",
+   "mode": "off",
+   "status": [
+    "after",
+    "off",
+    "invalid",
+    "before"
+   ]
+  },
+  {
+   "t": "下班。人生开始。",
+   "mode": "off",
+   "status": [
+    "after",
+    "off",
+    "invalid",
+    "before"
+   ]
+  },
+  {
+   "t": "哟齁齁齁",
+   "mode": "off",
+   "status": [
+    "after",
+    "off",
+    "invalid",
+    "before"
+   ]
+  },
+  {
+   "t": "不上班的奶蛙，是快乐的奶蛙。",
+   "mode": "off",
+   "status": [
+    "after",
+    "off",
+    "invalid",
+    "before"
+   ]
+  },
+  {
+   "t": "躺。",
+   "mode": "off",
+   "status": [
+    "after",
+    "off",
+    "invalid",
+    "before"
+   ]
+  },
+  {
+   "t": "工作？什么工作。",
+   "mode": "off",
+   "status": [
+    "after",
+    "off",
+    "invalid",
+    "before"
+   ]
+  },
+  {
+   "t": "我宣布，今天结束了。",
+   "mode": "off",
+   "status": [
+    "after",
+    "off",
+    "invalid",
+    "before"
+   ]
+  },
+  {
+   "t": "自由。",
+   "mode": "off",
+   "status": [
+    "after",
+    "off",
+    "invalid",
+    "before"
+   ]
+  },
+  {
+   "t": "今天不想当人。当奶蛙。",
+   "mode": "off",
+   "status": [
+    "after",
+    "off",
+    "invalid",
+    "before"
+   ]
+  },
+  {
+   "t": "今天赚了¥{earned}。花掉。",
+   "mode": "off",
+   "status": "after",
+   "w": 2
+  },
+  {
+   "t": "{week}。不认识老板。",
+   "mode": "off",
+   "weekend": true,
+   "w": 2
+  },
+  {
+   "t": "周末还开电脑？",
+   "mode": "off",
+   "weekend": true,
+   "status": "off",
+   "w": 2
+  },
+  {
+   "t": "今天休息。像一块年糕。",
+   "mode": "off",
+   "status": "off",
+   "w": 1.5
+  },
+  {
+   "t": "{time}了。睡吧。",
+   "mode": "off",
+   "part": "深夜",
+   "w": 3
+  },
+  {
+   "t": "熬夜会变成奶蛙。",
+   "mode": "off",
+   "part": "深夜",
+   "w": 3
+  },
+  {
+   "t": "还不睡？我先睡了。",
+   "mode": "off",
+   "part": "深夜",
+   "w": 3
+  },
+  {
+   "t": "屏幕太亮了。眼睛要。",
+   "mode": "off",
+   "part": "深夜",
+   "w": 2
+  },
+  {
+   "t": "晚上好。吃了吗。",
+   "mode": "off",
+   "part": "晚上",
+   "w": 1.5
+  },
+  {
+   "t": "晚饭吃什么。",
+   "mode": "off",
+   "part": [
+    "傍晚",
+    "晚上"
+   ],
+   "w": 1.5
+  },
+  {
+   "t": "周五晚上。哟齁齁齁",
+   "mode": "off",
+   "dow": 5,
+   "part": [
+    "傍晚",
+    "晚上"
+   ],
+   "w": 3
+  },
+  {
+   "t": "周日晚上。……不想明天。",
+   "mode": "off",
+   "dow": 0,
+   "part": [
+    "傍晚",
+    "晚上",
+    "深夜"
+   ],
+   "w": 3
+  },
+  {
+   "t": "早。今天不上班？好。",
+   "mode": "off",
+   "status": "off",
+   "part": "早上",
+   "w": 2
+  },
+  {
+   "t": "还有{untilStart}上班。再躺会儿。",
+   "mode": "off",
+   "status": "before",
+   "hour": [
+    5,
+    24
+   ],
+   "w": 3
+  },
+  {
+   "t": "还没上班。不算我迟到。",
+   "mode": "off",
+   "status": "before",
+   "hour": [
+    5,
+    24
+   ],
+   "w": 1.5
+  },
+  {
+   "t": "午休。饭呢。",
+   "mode": "off",
+   "status": "lunch",
+   "w": 2
+  },
+  {
+   "t": "吃饱了才有力气摸鱼。",
+   "mode": "off",
+   "status": "lunch",
+   "w": 2
+  },
+  {
+   "t": "午睡十分钟。不叫我也行。",
+   "mode": "off",
+   "status": "lunch",
+   "w": 1.5
+  },
+  {
+   "t": "午休不算钱。所以要吃好。",
+   "mode": "off",
+   "status": "lunch",
+   "w": 1.5
+  },
+  {
+   "t": "干嘛。",
+   "on": "click"
+  },
+  {
+   "t": "嗯？",
+   "on": "click"
+  },
+  {
+   "t": "……",
+   "on": "click"
+  },
+  {
+   "t": "别戳。",
+   "on": "click"
+  },
+  {
+   "t": "在。",
+   "on": "click"
+  },
+  {
+   "t": "哟齁齁齁",
+   "on": "click"
+  },
+  {
+   "t": "点我不加工资。",
+   "on": "click",
+   "mode": "work"
+  },
+  {
+   "t": "嘘！小声点。",
+   "on": "click",
+   "mode": "moyu"
+  },
+  {
+   "t": "下班了还点？行，陪你。",
+   "on": "click",
+   "mode": "off"
+  },
+  {
+   "t": "{time}了还不睡？",
+   "on": "click",
+   "part": "深夜",
+   "w": 2
+  },
+  {
+   "t": "看什么。",
+   "on": "hover"
+  },
+  {
+   "t": "……哦。",
+   "on": "hover"
+  },
+  {
+   "t": "盯。",
+   "on": "hover"
+  },
+  {
+   "t": "我也在看你。",
+   "on": "hover"
+  },
+  {
+   "t": "看我不如看文档。",
+   "on": "hover",
+   "mode": "work"
+  },
+  {
+   "t": "看我可以，别被老板看到。",
+   "on": "hover",
+   "mode": "moyu"
+  },
+  {
+   "t": "！！谁。",
+   "on": "wake"
+  },
+  {
+   "t": "……没睡。在想事情。",
+   "on": "wake"
+  },
+  {
+   "t": "几点了。",
+   "on": "wake"
+  },
+  {
+   "t": "醒了。……没醒。",
+   "on": "wake"
+  },
+  {
+   "t": "梦里在上班。吓醒了。",
+   "on": "wake",
+   "mode": "work",
+   "w": 2
+  },
+  {
+   "t": "梦到摸鱼被抓。还好是梦。",
+   "on": "wake",
+   "mode": "moyu",
+   "w": 2
+  },
+  {
+   "t": "下班了还叫醒我。",
+   "on": "wake",
+   "mode": "off"
+  },
+  {
+   "t": "Zzz…",
+   "on": "sleep"
+  },
+  {
+   "t": "……工资……",
+   "on": "sleep"
+  },
+  {
+   "t": "……再睡五分钟……",
+   "on": "sleep"
+  },
+  {
+   "t": "……饭……",
+   "on": "sleep"
+  },
+  {
+   "t": "……别开会……",
+   "on": "sleep"
+  },
+  {
+   "t": "……哟齁……",
+   "on": "sleep"
+  },
+  {
+   "t": "唉。上班了。",
+   "on": "enter:work"
+  },
+  {
+   "t": "开工。不想。",
+   "on": "enter:work"
+  },
+  {
+   "t": "又是打工的一天。",
+   "on": "enter:work"
+  },
+  {
+   "t": "周一。开工。唉。",
+   "on": "enter:work",
+   "dow": 1,
+   "w": 2
+  },
+  {
+   "t": "午休结束。……唉。",
+   "on": "enter:work",
+   "hour": [
+    12,
+    15
+   ],
+   "w": 2
+  },
+  {
+   "t": "嘘。开摸。",
+   "on": "enter:moyu"
+  },
+  {
+   "t": "我把风。",
+   "on": "enter:moyu"
+  },
+  {
+   "t": "摸鱼模式，启动。",
+   "on": "enter:moyu"
+  },
+  {
+   "t": "摸完了。装忙。",
+   "on": "exit:moyu"
+  },
+  {
+   "t": "收。",
+   "on": "exit:moyu"
+  },
+  {
+   "t": "好，继续假装上班。",
+   "on": "exit:moyu"
+  },
+  {
+   "t": "下班！！哟齁齁齁",
+   "on": "enter:off",
+   "status": "after"
+  },
+  {
+   "t": "下班了。工资已到账（心里）。",
+   "on": "enter:off",
+   "status": "after"
+  },
+  {
+   "t": "跑了跑了。",
+   "on": "enter:off",
+   "status": "after"
+  },
+  {
+   "t": "干饭。",
+   "on": "enter:off",
+   "status": "lunch",
+   "w": 2
+  },
+  {
+   "t": "午饭！",
+   "on": "enter:off",
+   "status": "lunch",
+   "w": 2
+  },
+  {
+   "t": "不是上班时间。摸什么鱼。",
+   "on": "moyu:outside"
+  },
+  {
+   "t": "飘。",
+   "on": "float"
+  },
+  {
+   "t": "伞是自己带的。",
+   "on": "float"
+  },
+  {
+   "t": "慢慢落。",
+   "on": "float"
+  },
+  {
+   "t": "落地。",
+   "on": "land"
+  },
+  {
+   "t": "稳。",
+   "on": "land"
+  },
+  {
+   "t": "左边，安全。",
+   "on": "lookout"
+  },
+  {
+   "t": "右边，安全。",
+   "on": "lookout"
+  },
+  {
+   "t": "老板来了？！……没有。",
+   "on": "lookout"
+  },
+  {
+   "t": "还有{left}。表呢。",
+   "on": "countdown",
+   "w": 1
+  },
+  {
+   "t": "看表。还有{left}。",
+   "on": "countdown",
+   "w": 1
+  },
+  {
+   "t": "收拾东西。还剩{left}。",
+   "on": "countdown",
+   "w": 1
+  },
+  {
+   "t": "倒计时：{left}。",
+   "on": "countdown",
+   "w": 1
+  },
+  {
+   "t": "再撑{left}。",
+   "on": "countdown",
+   "w": 1
+  },
+  {
+   "t": "{left}。电脑可以准备关了。",
+   "on": "countdown",
+   "leftMin": [
+    0,
+    12
+   ],
+   "w": 2
+  },
+  {
+   "t": "这时候来活的，我记住你了。",
+   "on": "countdown",
+   "leftMin": [
+    0,
+    15
+   ],
+   "w": 2
+  },
+  {
+   "t": "{left}后，我就是自由的奶蛙。",
+   "on": "countdown",
+   "leftMin": [
+    5,
+    30
+   ],
+   "w": 2
+  },
+  {
+   "t": "最后{left}。不看了，看也不会变快。……再看一眼。",
+   "on": "countdown",
+   "leftMin": [
+    0,
+    6
+   ],
+   "w": 2.5
+  },
+  {
+   "t": "快了快了！！",
+   "on": "countdown",
+   "mode": "moyu",
+   "leftMin": [
+    0,
+    10
+   ],
+   "w": 2
+  },
+  {
+   "t": "摸到下班，完美闭环。",
+   "on": "countdown",
+   "mode": "moyu",
+   "w": 2
+  },
+  {
+   "t": "倒数！",
+   "on": "countdown:final"
+  },
+  {
+   "t": "哟齁齁齁！！！下班！！！",
+   "on": "countdown:zero"
+  },
+  {
+   "t": "吃这个？",
+   "on": "eat:ask"
+  },
+  {
+   "t": "嗯。嚼嚼。",
+   "on": "eat:chew"
+  },
+  {
+   "t": "吧唧吧唧。",
+   "on": "eat:chew"
+  },
+  {
+   "t": "有点硬。",
+   "on": "eat:chew"
+  },
+  {
+   "t": "好吃。……大概。",
+   "on": "eat:chew"
+  },
+  {
+   "t": "咳——！！",
+   "on": "eat:choke"
+  },
+  {
+   "t": "太大了……噎……",
+   "on": "eat:choke"
+  },
+  {
+   "t": "呃！卡住了——",
+   "on": "eat:choke"
+  },
+  {
+   "t": "已消化 {size}。",
+   "on": "eat:burp",
+   "w": 3
+  },
+  {
+   "t": "嗝。已消化 {size}。",
+   "on": "eat:burp",
+   "w": 2
+  },
+  {
+   "t": "{size}，下肚。回收站里能找回来。",
+   "on": "eat:burp"
+  },
+  {
+   "t": "已消化 {size}。肚子里一共 {count} 样东西了。",
+   "on": "eat:burp",
+   "belly": [
+    2,
+    3
+   ],
+   "w": 2
+  },
+  {
+   "t": "这个我不吃。",
+   "on": "eat:refuse"
+  },
+  {
+   "t": "文件还在，我什么都没吃。",
+   "on": "eat:refuse"
+  },
+  {
+   "t": "肚子里有点东西。",
+   "belly": 1,
+   "mode": "off",
+   "w": 1
+  },
+  {
+   "t": "肚子有点撑。回收站该倒了。",
+   "belly": 2,
+   "w": 1.5
+  },
+  {
+   "t": "我肚子里有 {count} 样东西。右键「吐出来」。",
+   "belly": [
+    2,
+    3
+   ],
+   "w": 1.5
+  },
+  {
+   "t": "撑……真的撑。快清回收站。",
+   "belly": 3,
+   "w": 3
+  },
+  {
+   "t": "撑死奶蛙，不偿命。",
+   "belly": 3,
+   "w": 2
+  },
+  {
+   "t": "别戳了，要吐了。",
+   "on": "click",
+   "belly": 3,
+   "w": 5
+  },
+  {
+   "t": "呜……肚子好胀。回收站该清了。",
+   "on": "belly:hint",
+   "w": 3
+  },
+  {
+   "t": "肚子……满了。右键「吐出来」。",
+   "on": "belly:hint"
+  },
+  {
+   "t": "肚子一下轻了。",
+   "on": "belly:down"
+  },
+  {
+   "t": "又多了点东西。",
+   "on": "belly:up"
+  },
+  {
+   "t": "呕——。",
+   "on": "belly:spit"
+  },
+  {
+   "t": "吐给你看。",
+   "on": "belly:spit"
+  },
+  {
+   "t": "回收站在那边。",
+   "on": "belly:spit"
+  },
+  {
+   "t": "今天是{holiday}，休息。",
+   "on": "holiday",
+   "holiday": true,
+   "w": 4
+  },
+  {
+   "t": "{holiday}。不上班。哟齁齁齁",
+   "on": "holiday",
+   "holiday": true,
+   "w": 2
+  },
+  {
+   "t": "今天是{holiday}，休息。奶蛙也休息。",
+   "on": "holiday",
+   "holiday": true
+  },
+  {
+   "t": "{holiday}也要躺平。",
+   "holiday": true,
+   "mode": "off",
+   "w": 2
+  },
+  {
+   "t": "{holiday}快乐。",
+   "holiday": true,
+   "mode": "off"
+  },
+  {
+   "t": "法定假日。老板管不着。",
+   "holiday": true,
+   "mode": "off",
+   "w": 2
+  },
+  {
+   "t": "圣诞快乐。帽子是借的。",
+   "on": "outfit",
+   "outfit": "santa"
+  },
+  {
+   "t": "圣诞快乐。帽子是借的。",
+   "outfit": "santa",
+   "w": 0.25
+  },
+  {
+   "t": "叮叮当当。",
+   "on": "outfit",
+   "outfit": "santa"
+  },
+  {
+   "t": "叮叮当当。",
+   "outfit": "santa",
+   "w": 0.25
+  },
+  {
+   "t": "圣诞老人的帽子，我戴更好看。",
+   "on": "outfit",
+   "outfit": "santa"
+  },
+  {
+   "t": "圣诞老人的帽子，我戴更好看。",
+   "outfit": "santa",
+   "w": 0.25
+  },
+  {
+   "t": "新年快乐。红包呢。",
+   "on": "outfit",
+   "outfit": "newyear"
+  },
+  {
+   "t": "新年快乐。红包呢。",
+   "outfit": "newyear",
+   "w": 0.25
+  },
+  {
+   "t": "正月。福。",
+   "on": "outfit",
+   "outfit": "newyear"
+  },
+  {
+   "t": "正月。福。",
+   "outfit": "newyear",
+   "w": 0.25
+  },
+  {
+   "t": "福字头巾，喜庆。",
+   "on": "outfit",
+   "outfit": "newyear"
+  },
+  {
+   "t": "福字头巾，喜庆。",
+   "outfit": "newyear",
+   "w": 0.25
+  },
+  {
+   "t": "樱花开了。我也开了。",
+   "on": "outfit",
+   "outfit": "sakura"
+  },
+  {
+   "t": "樱花开了。我也开了。",
+   "outfit": "sakura",
+   "w": 0.25
+  },
+  {
+   "t": "花见。",
+   "on": "outfit",
+   "outfit": "sakura"
+  },
+  {
+   "t": "花见。",
+   "outfit": "sakura",
+   "w": 0.25
+  },
+  {
+   "t": "头上有花，心里也有。",
+   "on": "outfit",
+   "outfit": "sakura"
+  },
+  {
+   "t": "头上有花，心里也有。",
+   "outfit": "sakura",
+   "w": 0.25
+  },
+  {
+   "t": "夏天。草帽。",
+   "on": "outfit",
+   "outfit": "straw"
+  },
+  {
+   "t": "夏天。草帽。",
+   "outfit": "straw",
+   "w": 0.25
+  },
+  {
+   "t": "热。草帽救我。",
+   "on": "outfit",
+   "outfit": "straw"
+  },
+  {
+   "t": "热。草帽救我。",
+   "outfit": "straw",
+   "w": 0.25
+  },
+  {
+   "t": "想吃西瓜。",
+   "on": "outfit",
+   "outfit": "straw"
+  },
+  {
+   "t": "想吃西瓜。",
+   "outfit": "straw",
+   "w": 0.25
+  },
+  {
+   "t": "不给糖，就捣蛋。",
+   "on": "outfit",
+   "outfit": "halloween"
+  },
+  {
+   "t": "不给糖，就捣蛋。",
+   "outfit": "halloween",
+   "w": 0.25
+  },
+  {
+   "t": "南瓜头。奶蛙版。",
+   "on": "outfit",
+   "outfit": "halloween"
+  },
+  {
+   "t": "南瓜头。奶蛙版。",
+   "outfit": "halloween",
+   "w": 0.25
+  },
+  {
+   "t": "万圣节快乐。",
+   "on": "outfit",
+   "outfit": "halloween"
+  },
+  {
+   "t": "万圣节快乐。",
+   "outfit": "halloween",
+   "w": 0.25
+  },
+  {
+   "t": "帽子，戴上了。",
+   "on": "outfit",
+   "outfit": "cap"
+  },
+  {
+   "t": "帽子，戴上了。",
+   "outfit": "cap",
+   "w": 0.25
+  },
+  {
+   "t": "衣柜清空了。光头奶蛙。",
+   "on": "outfit",
+   "outfit": "none"
+  }
+ ]
+}

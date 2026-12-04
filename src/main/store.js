@@ -1,0 +1,79 @@
+// 设置持久化：userData/naiwa-settings.json
+const fs = require('fs');
+const path = require('path');
+
+const FREQ_PRESETS = {
+  adhd:   { label: 'ADHD奶蛙（停不下来）', gap: [0.6, 2.2], walk: 0.45, nap: 0.02 },
+  full:   { label: '全糖奶蛙', gap: [2.5, 6], walk: 0.35, nap: 0.05 },
+  normal: { label: '正常奶蛙', gap: [7, 15], walk: 0.3, nap: 0.1 },
+  light:  { label: '微糖奶蛙', gap: [16, 32], walk: 0.25, nap: 0.2 },
+  none:   { label: '无糖奶蛙（基本在睡）', gap: [40, 90], walk: 0.1, nap: 0.65 },
+};
+
+const DEFAULTS = {
+  opacity: 1,
+  scale: 1,
+  hidden: false,
+  freq: 'normal',
+  launchAtStartup: false,
+  contextMenu: true,
+  showWageChip: false,
+  mute: false,
+  restMinutes: 5,        // 多久没人理就去睡觉（分钟，0 = 不睡）
+  wear: true,            // 上班挂工牌 / 摸鱼戴墨镜
+  outfit: 'auto',        // 衣柜：auto / none / 某套衣服的 id
+  skipEatConfirm: false, // 拖文件喂奶蛙时不再确认
+  bellyHint: true,
+  visits: true,          // v1.5：奶家人串门
+  intimate: true,        // v1.6：奶家人亲密互动（奶猪＆奶桃的暧昧小剧场）
+  affection: { value: 40, last: 0, neglect: 0, day: '', dayGain: 0 },   // v1.5：亲密度 0–100
+  salary: {
+    monthlySalary: 10000,
+    workDaysPerMonth: 21.75,
+    workStart: '09:00',
+    workEnd: '18:00',
+    lunchEnabled: true,
+    lunchStart: '12:00',
+    lunchEnd: '13:00',
+    workdays: [1, 2, 3, 4, 5],
+    jpHoliday: true,       // 按日本法定假日休息
+  },
+  moyu: { date: '', sessions: [], activeStart: null },
+  firstRunDone: false,
+};
+
+function isObj(v) { return v && typeof v === 'object' && !Array.isArray(v); }
+function merge(base, patch) {
+  const out = Array.isArray(base) ? base.slice() : { ...base };
+  for (const k of Object.keys(patch || {})) {
+    if (isObj(patch[k]) && isObj(base[k])) out[k] = merge(base[k], patch[k]);
+    else out[k] = patch[k];
+  }
+  return out;
+}
+
+class Store {
+  constructor(dir) {
+    this.file = path.join(dir, 'naiwa-settings.json');
+    let data = {};
+    try { data = JSON.parse(fs.readFileSync(this.file, 'utf8')); } catch (_) { /* 首次运行 */ }
+    this.data = merge(DEFAULTS, data);
+    if (!FREQ_PRESETS[this.data.freq]) this.data.freq = 'normal';
+  }
+  get() { return this.data; }
+  set(patch) {
+    this.data = merge(this.data, patch);
+    this.save();
+    return this.data;
+  }
+  save() {
+    try {
+      fs.mkdirSync(path.dirname(this.file), { recursive: true });
+      const tmp = this.file + '.tmp';
+      fs.writeFileSync(tmp, JSON.stringify(this.data, null, 2), 'utf8');
+      fs.renameSync(tmp, this.file);
+    } catch (e) { console.error('[naiwa] save settings failed', e); }
+  }
+}
+
+module.exports = { Store, DEFAULTS, FREQ_PRESETS, merge };

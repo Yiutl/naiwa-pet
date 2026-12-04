@@ -1,0 +1,1459 @@
+// 奶蛙桌宠 · 桌宠窗口：2D 逐帧精灵播放、动作调度、鼠标互动、吃文件
+import M from './sprites/manifest.js';
+import { createVisits } from './visits.js';
+
+const api = window.naiwa;
+const S = window.NaiwaSalary;
+const SHOT = new URLSearchParams(location.search).has('shot');
+if (SHOT) document.body.classList.add('shot');
+
+// 窗口基准尺寸（和 main.js 保持一致）；精灵舞台放在窗口底部居中，上方留给气泡
+const BASE_W = 420, BASE_H = 480;          // v1.3：窗口加高 40，给举过头顶的伞留位置
+const [SW, SH] = M.stage, [BX, BY] = M.baseline, STAND = M.stand, FPS = M.fps;
+const STAGE_X = (BASE_W - SW) / 2, STAGE_Y = BASE_H - SH;
+const GROUND_PX = BASE_H - (STAGE_Y + BY) - 2;       // 脚底到窗口底边的余量
+const HEAD_LINE = BY - STAND * 0.66;                  // 这条线以上算“头”
+const Mode = window.NaiwaMode, Salary = window.NaiwaSalary, Belly = window.NaiwaBelly, Outfit = window.NaiwaOutfit;
+const UMB_MIN = 230;                                   // 松手时离地超过这么高（舞台像素 × 大小）就撑伞飘下来
+const ALIAS = { startle: 'shock', tilt: 'tiltSmile' };
+
+// ---------- 状态 ----------
+let settings = null, presets = {};
+let win = { x: 0, y: 0, width: BASE_W, height: BASE_H };
+let wa = { x: 0, y: 0, width: 1920, height: 1040 };
+let k = 1;                 // 缩放（设置里的大小）
+let cursor = { cx: -9999, cy: -9999 };
+let current = null;        // 当前动作
+let eatMode = false;
+let frozen = null;         // 截图模式
+let sleeping = false;
+let resting = false;       // v1.3 休息（长睡）
+let clockOffset = 0;       // 开发 / 测试用：假时钟
+let lines = { lines: [] }, recentLines = [];
+let mode = null, modeCtx = null, lastMoyuStart = undefined;
+const rest = Mode.createRest(Date.now());
+function clockNow() { return Date.now() + clockOffset; }
+let autoConfirm = '', debug = false, booted = false;
+let coverUntil = 0, coverFrom = 0;           // v1.6：捂眼（从指缝偷看）
+let visits = null, visiting = false;      // v1.5：奶家人串门导演 / 正在串门（奶蛙不乱走）
+const Aff = window.NaiwaAffection;
+function affValue() { return Aff.clamp(settings && settings.affection ? settings.affection.value : Aff.DEFAULT); }
+function affTier() { return Aff.tier(affValue()); }   // 钩子：后续奶蛙行为按 low / mid / high 分支
+// 1.4：回收站肚子 / 衣柜 / 倒计时 / 假日
+let bellyLevel = 0, bellyInfo = { count: 0, bytes: 0 }, bellyHintAt = 0;
+let lastOutfit, lastHolidayKey = '';
+const cd = { lastAct: 0, finalStarted: false, endAt: 0, zeroUntil: 0, phase: 'none' };
+
+// ---------- 画布 ----------
+const stage = document.getElementById('stage');
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d', { willReadFrequently: true });
+const viewCanvas = document.getElementById('view'), vctx = viewCanvas.getContext('2d');
+let viewAlpha = 1;
+const comp = document.createElement('canvas'), cctx = comp.getContext('2d');
+const fxCanvas = document.getElementById('fx');          // 道具 / 特效层（不参与命中）
+const fx = fxCanvas.getContext('2d');
+const fade = document.createElement('canvas');       // 动作切换时的上一帧（交叉淡化）
+const fctx = fade.getContext('2d');
+let fadeUntil = 0, fadeMs = 140;
+let dpr = 1;
+const sheets = {};          // 1x：启动时全部加载
+const sheets2 = {};         // 2x：按需加载，LRU 淘汰（全部解码会占 1GB+ 内存）
+let sheetPrefix = 'sprites/';  // 1.6.1：高清包就绪时改成 naiwa-hd://pack/pet/
+function sheetUrl(file) { return sheetPrefix + file; }
+const hiUse = new Map(), hiLoading = new Set();
+const HI_PIN = new Set(['idle', 'walk', 'dangle']);
+const HI_MAX = 9;
+function wantHi() { return (M.scales || []).includes(2) && dpr * k > 1.05; }
+function ensureHi(name) {
+  const a = M.actions[name];
+  if (!a || !a.file2 || !wantHi()) return;
+  hiUse.set(name, performance.now());
+  if (sheets2[name] || hiLoading.has(name)) return;
+  hiLoading.add(name);
+  const img = new Image();
+  img.src = sheetUrl(a.file2);
+  const done = () => { hiLoading.delete(name); };
+  (img.decode ? img.decode() : new Promise((r, j) => { img.onload = r; img.onerror = j; }))
+    .then(() => { done(); if (!wantHi()) return; sheets2[name] = img; dirty = true; evictHi(); })
+    .catch(() => { done(); console.warn('2x sprite load failed', name); });
+}
+function evictHi() {
+  const names = Object.keys(sheets2).filter((n) => !HI_PIN.has(n) && !(current && current.sprite === n) && !(resting && n === 'sleepLoop'));
+  if (names.length <= HI_MAX) return;
+  names.sort((a, b) => (hiUse.get(a) || 0) - (hiUse.get(b) || 0));
+  for (const n of names.slice(0, names.length - HI_MAX)) { sheets2[n].src = ''; delete sheets2[n]; }
+}
+function dropHi() { for (const n of Object.keys(sheets2)) { sheets2[n].src = ''; delete sheets2[n]; } }
+
+// 1x 精灵图：发布包里只带 2x（manifest.derive1x），启动时把 2x 逐张解码并高质量缩到一半作为 1x，
+// 解码完立刻释放 2x（常驻的 idle/walk/dangle 在需要 2x 时直接留下）。这样安装包少 14MB，画质与离线缩放一致。
+function loadOne(src) {
+  const img = new Image();
+  img.src = src;
+  return (img.decode ? img.decode() : new Promise((r, j) => { img.onload = r; img.onerror = j; })).then(() => img);
+}
+async function deriveOne(n, a) {
+  const img = await loadOne(sheetUrl(a.file2)).catch(() => new Promise((r) => setTimeout(r, 300)).then(() => loadOne(sheetUrl(a.file2))));
+  let bm = null;
+  try {
+    bm = await createImageBitmap(img, { resizeWidth: Math.round(img.naturalWidth / 2), resizeHeight: Math.round(img.naturalHeight / 2), resizeQuality: 'high', premultiplyAlpha: 'premultiply' });
+  } catch (_) {
+    const c = document.createElement('canvas');
+    c.width = Math.round(img.naturalWidth / 2); c.height = Math.round(img.naturalHeight / 2);
+    const g = c.getContext('2d'); g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
+    g.drawImage(img, 0, 0, c.width, c.height); bm = c;
+  }
+  sheets[n] = bm;
+  if (HI_PIN.has(n) && wantHi() && !sheets2[n]) { sheets2[n] = img; hiUse.set(n, performance.now()); } else img.src = '';
+}
+function loadSheets() {
+  const entries = Object.entries(M.actions);
+  if (!M.derive1x) {
+    return Promise.all(entries.map(([n, a]) => loadOne(sheetUrl(a.file)).then((img) => { sheets[n] = img; }).catch(() => console.error('sprite load failed', n))));
+  }
+  // 先解常用的，其余两路并发（并发太多时 decode() 偶尔失败，失败的会再试一次）
+  const order = entries.sort(([x], [y]) => (HI_PIN.has(y) ? 1 : 0) - (HI_PIN.has(x) ? 1 : 0));
+  const first = order.filter(([n]) => HI_PIN.has(n)), rest = order.filter(([n]) => !HI_PIN.has(n));
+  const run = (list) => list.reduce((p, [n, a]) => p.then(() => deriveOne(n, a).catch(() => console.error('sprite load failed', n))), Promise.resolve());
+  return Promise.all(first.map(([n, a]) => deriveOne(n, a).catch(() => console.error('sprite load failed', n))))
+    .then(() => Promise.all([0, 1].map((j) => run(rest.filter((_, i) => i % 2 === j)))));
+}
+
+// 尺寸只由“设置里的大小”决定（DIP），绝不从当前窗口像素尺寸反推 —— 否则跨 DPI / 窗口被系统改尺寸时会越拖越大。
+// 画布后备缓冲 = DIP 尺寸 × devicePixelRatio；DPR 变化（拖到另一块不同缩放的屏）时重建。
+let lastSizeKey = '';
+function resize(force) {
+  k = Math.max(0.4, Math.min(2.5, (settings && settings.scale) || 1));
+  win.width = Math.round(BASE_W * k); win.height = Math.round(BASE_H * k);
+  dpr = Math.max(1, Math.min(4, window.devicePixelRatio || 1));
+  const key = `${win.width}x${win.height}@${dpr}`;
+  if (key === lastSizeKey && !force) return;
+  lastSizeKey = key;
+  for (const c of [canvas, fade, fxCanvas, viewCanvas]) {
+    c.width = Math.round(win.width * dpr); c.height = Math.round(win.height * dpr);
+    c.style.width = win.width + 'px'; c.style.height = win.height + 'px';
+  }
+  document.documentElement.style.setProperty('--k', k);
+  fadeUntil = 0; dirty = true;
+  if (wantHi()) { for (const n of HI_PIN) ensureHi(n); if (current) ensureHi(current.sprite); } else dropHi();
+  if (debug) console.log('[pet] resize', key, wantHi() ? '2x' : '1x');
+}
+// devicePixelRatio 变化监听（matchMedia 只对当前值有效，所以每次变化后重新挂）
+function watchDpr() {
+  const mq = window.matchMedia(`(resolution: ${window.devicePixelRatio || 1}dppx)`);
+  const on = () => { resize(); watchDpr(); };
+  if (mq.addEventListener) mq.addEventListener('change', on, { once: true }); else mq.addListener(on);
+}
+window.addEventListener('resize', () => resize());
+
+// 舞台坐标 → 窗口像素
+function sx(x) { return (STAGE_X + x) * k; }
+function sy(y) { return (STAGE_Y + y) * k; }
+
+// ---------- 动作播放 ----------
+// action = { name, sprite, mode: 'once'|'loop'|'hold', hold: 秒, mirror, rate, update(dt,t), onEnd, fx(t) → {rot, sqx, sqy, dx, dy} }
+function start(action) {
+  if (current && current.onAbort && current !== action) current.onAbort();
+  // 记住上一帧，做一个很短的淡出
+  if (current && !SHOT) { fctx.clearRect(0, 0, fade.width, fade.height); fctx.drawImage(canvas, 0, 0); fadeUntil = performance.now() + fadeMs; }
+  const a = M.actions[action.sprite || action.name];
+  current = { t: 0, frame: 0, phase: 'intro', pp: 1, rate: 1, mode: a && a.loop ? 'loop' : (a && a.hold ? 'hold' : 'once'), ...action, a, sprite: action.sprite || action.name };
+  ensureHi(current.sprite);
+  if (debug) console.log('[act]', current.name, current.sprite);
+  sleeping = !!action.sleep;
+  if (action.say && Math.random() < (action.sayChance ?? 0.7)) {
+    const line = Array.isArray(action.say) ? pick(action.say) : action.say;
+    const me = current;
+    setTimeout(() => current === me && say(line, 1800), (action.sayAt ?? 0.4) * 1000);
+  }
+  dirty = true;
+}
+
+// 推进一帧；返回 true 表示动作播完
+function advance(c, dt) {
+  const a = c.a; const n = a.seq.length;
+  c.t += dt;
+  c.acc = (c.acc || 0) + dt * FPS * c.rate;
+  let steps = Math.floor(c.acc); c.acc -= steps;
+  while (steps-- > 0) {
+    if (c.mode === 'loop') { c.frame = (c.frame + 1) % n; continue; }
+    if (c.mode === 'once') { if (c.frame >= n - 1) return true; c.frame++; continue; }
+    // hold：intro → 来回循环 → 倒放回到第一帧
+    const [h0, h1] = a.hold;
+    if (c.phase === 'intro') { c.frame++; if (c.frame >= h1) c.phase = 'hold'; continue; }
+    if (c.phase === 'hold') {
+      c.frame += c.pp; if (c.frame >= h1) c.pp = -1; if (c.frame <= h0) c.pp = 1;
+      if (c.t > (c.hold ?? 4) && c.frame <= h0 + 1) c.phase = 'outro';
+      continue;
+    }
+    if (c.phase === 'outro') { if (c.frame <= 0) return true; c.frame--; }
+  }
+  if (c.mode === 'loop' && c.dur != null && c.t >= c.dur) return true;
+  return false;
+}
+function releaseHold(c) { if (c && c.mode === 'hold') c.hold = 0; }
+
+function play(name, opts = {}) {
+  name = ALIAS[name] || name;
+  if (resting && !opts.noWake) return wakeUp(() => play(name, { ...opts, noWake: true }));
+  if (name === 'lookout') return lookout(opts);
+  if (name === 'rest') return goRest();
+  if (name === 'umbrella') { win.y = Math.max(wa.y - sy(BY - STAND) + 20 * k, groundY() - 460 * k); moveWin(); return umbrellaDrop({ x: BX, y: M.actions.dangle.grip[1] }, true); }
+  if (name === 'runFall') return runFall(opts);
+  if (name === 'walk') return walkTo(randomGroundX(), opts);
+  if (name === 'point') return start({ name: 'point', hold: rand(2.5, 4), mirror: Math.random() < 0.5, say: opts.say ?? ['看那边。', '那是什么。'], sayChance: 0.6, onEnd: opts.onEnd || idle });
+  if (name === 'nap') {
+    const lazy = settings && settings.freq === 'none' ? 2.2 : 1;
+    return start({ name: 'nap', hold: opts.dur || rand(8, 14) * lazy, sleep: true, onEnd: opts.onEnd || idle });
+  }
+  if (!M.actions[name]) return idle();
+  if (name === 'squat') return start({ name: 'squat', hold: rand(3, 6), say: opts.say ?? ['……', '在想事情。', '发呆中。'], sayChance: 0.6, sayAt: 1.5, onEnd: opts.onEnd || idle });
+  const SAY = { laugh: '哟齁齁齁', sideEye: '……哦。', angry: '哼。', shrug: '那咋了。', thumb: '可以。', mabu: '哈！', chin: '饭呢。', wave: '嗨～',
+    shh: '嘘。', stretch: '拉伸一下。', pose: '我摆好了。', tiltSmile: '嘿嘿。', slap: '清醒了。', selfie: '今日份奶蛙。', scratch: '嗯？', salute: '报到！' };
+  start({ name, mirror: opts.mirror || false, say: opts.say !== undefined ? opts.say : SAY[name], sayChance: opts.say ? 1 : 0.45, onEnd: opts.onEnd || idle });
+}
+
+function idle(dur) {
+  if (resting) return restLoop();
+  const p = presets[settings && settings.freq] || { gap: [7, 15] };
+  const d = typeof dur === 'number' ? dur : rand(p.gap[0], p.gap[1]);
+  start({ name: 'idle', dur: d, mode: 'loop', onEnd: () => next() });
+  const chance = (Mode.CHAT_CHANCE[settings && settings.freq] ?? 0.2);
+  if (!SHOT && Math.random() < chance) { const me = current; setTimeout(() => { if (current === me && bubble.hidden) talk('idle', 2600); }, rand(600, 3000)); }
+}
+
+// 闲着时的动作：按当前模式（上班 / 摸鱼 / 下班）的权重表挑，活跃度预设决定间隔和走路 / 打盹比例
+function next() {
+  if (eatMode || frozen || resting) return;
+  const p = presets[settings.freq] || { walk: 0.3, nap: 0.1 };
+  const m = mode || 'off';
+  if (!visiting && Math.random() < p.walk * (Mode.WALK_MUL[m] || 1)) return walkTo(randomGroundX());
+  const late = modeCtx && modeCtx.part === '深夜' ? 2 : 1;
+  const w = { ...Mode.WEIGHTS[m], nap: 20 * p.nap * (Mode.NAP_MUL[m] || 1) * late };
+  if (visiting) { delete w.runFall; delete w.lookout; delete w.nap; }
+  let sum = 0; for (const n in w) sum += w[n];
+  let r = Math.random() * sum;
+  for (const n in w) { r -= w[n]; if (r <= 0) return play(n); }
+  play('laugh');
+}
+
+// ---------- 走路 / 跑 ----------
+function groundY() { return Math.round(wa.y + wa.height - win.height + GROUND_PX * k); }
+function petCenterX() { return win.x + sx(BX); }
+function randomGroundX() {
+  const minX = wa.x - sx(BX) + 60 * k, maxX = wa.x + wa.width - sx(BX) - 60 * k;
+  let x = rand(minX, maxX);
+  if (Math.abs(x - win.x) < 120) x = win.x + (Math.random() < 0.5 ? -1 : 1) * rand(160, 420);
+  return Math.max(minX, Math.min(maxX, x));
+}
+
+// tx 可以是数字，也可以是函数（吃文件时目标会在走路途中被更新成真实图标位置）
+function walkTo(tx, opts = {}) {
+  const speed = (opts.speed || 70) * k;
+  const goal = () => (typeof tx === 'function' ? tx() : { x: tx, y: opts.y });
+  let dir = goal().x > win.x ? 1 : -1;
+  start({
+    name: 'walk', mode: 'loop', mirror: dir < 0, rate: opts.rate || Math.max(1, Math.min(1.8, speed / k / 80)),
+    update: (dt) => {
+      const g = goal();
+      const nd = g.x > win.x ? 1 : -1;
+      if (nd !== dir && Math.abs(g.x - win.x) > 2) { dir = nd; current.mirror = dir < 0; }
+      win.x += dir * speed * dt;
+      if (g.y != null) win.y += Math.max(-speed * dt, Math.min(speed * dt, g.y - win.y));
+      const yOk = g.y == null || Math.abs(g.y - win.y) < 1;
+      if (((dir > 0 && win.x >= g.x) || (dir < 0 && win.x <= g.x)) && yOk) { win.x = g.x; if (g.y != null) win.y = g.y; moveWin(); return true; }
+      if ((dir > 0 && win.x >= g.x) || (dir < 0 && win.x <= g.x)) win.x = g.x;
+      moveWin();
+    },
+    onEnd: opts.onEnd || (() => idle()),
+  });
+}
+
+function runFall() {
+  const dir = petCenterX() - wa.x < wa.width / 2 ? 1 : -1;
+  const speed = 210 * k;
+  const RUN_END = 2.2;                 // 视频里前 2.2 秒在原地跑，之后摔倒
+  start({
+    name: 'runFall', mirror: dir < 0,
+    update: (dt, t) => {
+      if (t < RUN_END + 0.25) {
+        const v = t < RUN_END ? speed : speed * (1 - (t - RUN_END) / 0.25);
+        win.x += dir * v * dt;
+        win.x = Math.max(wa.x - sx(BX) + 40 * k, Math.min(wa.x + wa.width - sx(BX) - 40 * k, win.x));
+        moveWin();
+      }
+      if (t > 3.0 && !current.said) { current.said = true; say('哟齁齁齁', 1700); }
+    },
+    onEnd: () => idle(),
+  });
+}
+
+// ---------- 把风（摸鱼模式）：左看一眼、右看一眼 ----------
+function lookout(opts = {}) {
+  const first = Math.random() < 0.5;
+  start({ name: 'lookout', sprite: 'sideEye', mirror: first, onEnd: () => {
+    start({ name: 'lookout', sprite: 'sideEye', mirror: !first, rate: 1.15, say: line('lookout'), sayChance: 0.9, sayAt: 0.5, onEnd: opts.onEnd || (() => idle()) });
+  } });
+}
+
+// ---------- 撑伞飘落 ----------
+// 松手时离地很高：撑开伞 → 慢慢飘（左右摇摆 + 轻微侧漂）→ 落地收伞、小跳一下
+function umbrellaDrop(grab, fromMenu) {
+  const g = M.actions.dangle.grip;
+  const off = fromMenu ? { dx: 0, dy: 0 } : { dx: grab.x - g[0], dy: Math.min(0, grab.y - g[1]) };
+  const drift = (Math.random() < 0.5 ? -1 : 1) * rand(6, 14);
+  let vy = 0;
+  const h0 = Math.max(1, groundY() - win.y);
+  const vFloat = Math.max(70, Math.min(180, h0 / 6.5)) * k;      // 再高也大约 6~7 秒落地
+  const clampX = () => { win.x = Math.max(wa.x - sx(BX) + 40 * k, Math.min(wa.x + wa.width - sx(BX) - 40 * k, win.x)); };
+  const descend = (dt, v) => {
+    const gy = groundY();
+    vy += Math.sign(v - vy) * Math.min(Math.abs(v - vy), 600 * k * dt);
+    win.y = Math.min(gy, win.y + vy * dt);
+    moveWin();
+    return win.y >= gy;
+  };
+  const land = () => {
+    win.y = groundY(); clampX(); moveWin();
+    start({ name: 'umbLand', rate: 1.15, say: line('land'), sayChance: 0.5, sayAt: 1.6, onEnd: () => idle(rand(2, 4)) });
+  };
+  const float = () => {
+    let saidAt = rand(0.6, 1.6);
+    start({
+      name: 'umbFloat', mode: 'loop',
+      fx: (t) => ({ rot: Math.sin(t * 1.7) * 0.07, dx: Math.sin(t * 0.9) * 7 }),
+      update: (dt, t) => {
+        win.x += (drift + Math.sin(t * 0.7) * 10) * k * dt; clampX();
+        if (saidAt && t > saidAt) { saidAt = 0; talk('float', 2000); }
+        if (descend(dt, vFloat)) { land(); return 'replaced'; }
+      },
+    });
+  };
+  start({
+    name: 'umbOpen', rate: 1.25,
+    fx: (t) => ({ dx: off.dx * Math.max(0, 1 - t * 3), dy: off.dy * Math.max(0, 1 - t * 3) }),
+    update: (dt, t) => { if (descend(dt, t < 0.25 ? 260 * k : 45 * k)) { land(); return 'replaced'; } },
+    onEnd: float,
+  });
+}
+
+// ---------- 休息（长时间没人理它）----------
+function busyNow() { return visiting || eatMode || cd.phase !== 'none' || !!drag || !!frozen || !!down || (current && ['fall', 'land', 'umbOpen', 'umbFloat', 'umbLand', 'eat', 'point', 'wake', 'sleepIn'].includes(current.name)); }
+function goRest() {
+  if (eatMode || drag) return;
+  resting = true;
+  hideBubble(); props = [];
+  if (debug) console.log('[rest] enter');
+  start({ name: 'sleepIn', say: Math.random() < 0.5 ? '……困了。' : null, sayChance: 1, sayAt: 0.3, onEnd: restLoop });
+}
+function restLoop() {
+  if (!resting) return idle();
+  start({
+    name: 'sleepLoop', mode: 'loop', sleep: true, dur: rand(14, 30),
+    onEnd: () => {
+      if (!resting) return idle();
+      // 偶尔翻个身：原地挪几个像素 + 轻轻压一下
+      const shift = (Math.random() < 0.5 ? -1 : 1) * rand(3, 9) * k;
+      start({ name: 'sleepShift', sprite: 'sleepLoop', mode: 'loop', sleep: true, dur: 0.6,
+        fx: (t) => { const u = Math.sin(Math.min(1, t / 0.6) * Math.PI); return { sqx: 1 + 0.04 * u, sqy: 1 - 0.05 * u }; },
+        update: (dt) => { win.x += shift * dt / 0.6; moveWin(); }, onEnd: restLoop });
+    },
+  });
+}
+function wakeUp(then) {
+  if (!resting) return then ? then() : idle();
+  resting = false; rest.wake(clockNow()); sleeping = false;
+  hideBubble();
+  if (debug) console.log('[rest] wake');
+  const t = line('wake');
+  start({ name: 'wake', rate: 1.1, say: t, sayChance: 1, sayAt: 0.5, onEnd: () => (then ? then() : idle(rand(2, 4))) });
+}
+function poke() { rest.poke(clockNow()); }
+
+// ---------- 模式（上班 / 摸鱼 / 下班）----------
+// ---------- 1.4：倒计时 / 假日 / 衣柜 / 肚子 的每秒检查 ----------
+const COUNTDOWN_ACTS = ['sideEye', 'sideEye', 'stretch', 'shrug', 'lookout', 'squat'];
+function idleish() { return !busyNow() && !resting && !drag && !eatMode && !frozen && (!current || ['idle', 'walk'].includes(current.name)); }
+function extraTick(c) {
+  if (!booted || !settings) return;
+  // 下班倒计时
+  const cdn = Mode.countdown(c);
+  cd.phase = cdn.phase;
+  const nowP = performance.now();
+  if (cdn.phase === 'final') cd.endAt = clockNow() + c.leftSec * 1000; else cd.finalStarted = false;
+  if (cdn.phase !== 'none' && resting && !SHOT) wakeUp();
+  if (cdn.phase === 'final' && !cd.finalStarted && !SHOT_FREEZE()) {
+    cd.finalStarted = true; cd.lastAct = nowP;
+    if (idleish()) play('sideEye', { say: line('countdown:final') || '倒数！' });
+  } else if (cdn.phase === 'last30' && nowP - cd.lastAct >= cdn.gap * 1000 && idleish() && !SHOT_FREEZE()) {
+    cd.lastAct = nowP;
+    countdownAct(c, cdn);
+  }
+  // 日本法定假日：每天第一次发现“今天是假日”时说一句
+  const dk = c.holiday ? Salary.dateKey(clockNow()) : '';
+  if (c.holiday && dk !== lastHolidayKey && !SHOT_FREEZE() && idleish()) { lastHolidayKey = dk; play('wave', { say: line('holiday') || `今天是${c.holiday}，休息。` }); }
+  // 衣柜：换季 / 手动换衣服时说一句
+  const o = currentOutfit() || 'none';
+  if (lastOutfit === undefined) { lastOutfit = o; if (o !== 'none' && !SHOT) setTimeout(() => { if (idleish()) play('pose', { say: line('outfit') }); }, 3500); }
+  else if (o !== lastOutfit) { lastOutfit = o; poke(); if (idleish() || resting) { const go = () => play('pose', { say: line('outfit') }); resting ? wakeUp(go) : go(); } }
+}
+function SHOT_FREEZE() { return !!frozen; }
+function countdownAct(c, cdn) {
+  const name = pick(c.leftSec < 360 ? ['sideEye', 'stretch', 'shrug', 'squat', 'lookout'] : COUNTDOWN_ACTS);
+  addProp(2.6, (g, t) => drawAlarm(g, lastHead.x + 78, lastHead.y + 4, t, cdn.min));
+  play(name, { say: line('countdown') || `还有${cdn.min}分钟。` });
+}
+function drawAlarm(g, x, y, t, min) {
+  const u = ease(t / 0.3), a = Math.max(0, Math.min(1, (2.6 - t) / 0.4));
+  g.save(); g.globalAlpha = a; g.translate(x, y); g.scale(u, u); g.rotate(Math.sin(t * 22) * 0.07 * (t < 1.6 ? 1 : 0)); outline(g, 2.2);
+  g.fillStyle = '#E8473B'; for (const sgn of [-1, 1]) { g.beginPath(); g.arc(sgn * 14, -16, 6.5, 0, Math.PI * 2); g.fill(); g.stroke(); }
+  g.fillStyle = '#fff'; g.beginPath(); g.arc(0, 0, 19, 0, Math.PI * 2); g.fill(); g.stroke();
+  g.lineWidth = 2; g.beginPath(); g.moveTo(0, 0); g.lineTo(0, -12); g.moveTo(0, 0); g.lineTo(8, 4); g.stroke();
+  g.fillStyle = INK; g.font = 'bold 13px "Microsoft YaHei UI","Noto Sans CJK SC",sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(min + '′', 0, 29);
+  g.restore();
+}
+/** 最后 60 秒的大数字 + 0 点的爆炸星 */
+function drawBigCountdown(g) {
+  const nowP = performance.now(), s = k * dpr;
+  let txt = null, u = 0;
+  if (cd.phase === 'final') { const left = (cd.endAt - clockNow()) / 1000; if (left > 0) { txt = String(Math.ceil(left)); u = Math.ceil(left) - left; } }
+  else if (nowP < cd.zeroUntil) { txt = '0'; u = 1 - (cd.zeroUntil - nowP) / 2200; }
+  if (txt == null) return;
+  const x = BX + 104, y = BY - STAND + 62;
+  g.save(); g.setTransform(s, 0, 0, s, STAGE_X * s, STAGE_Y * s);
+  const pulse = 1 + 0.22 * Math.max(0, 1 - u * 4);
+  g.translate(x, y); g.scale(pulse, pulse);
+  const zero = txt === '0';
+  outline(g, 3);
+  g.fillStyle = zero ? '#FFE14D' : '#fff'; g.beginPath(); g.arc(0, 0, 40, 0, Math.PI * 2); g.fill(); g.stroke();
+  g.strokeStyle = zero ? '#E8473B' : '#E8473B'; g.lineWidth = 4; g.beginPath(); g.arc(0, 0, 34, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (zero ? 1 : (cd.phase === 'final' ? 1 - (Math.ceil((cd.endAt - clockNow()) / 1000) - u - 0) / 60 : 1))); g.stroke();
+  g.fillStyle = zero ? '#E8473B' : INK; g.font = `900 ${txt.length > 1 ? 40 : 48}px "Microsoft YaHei UI","Noto Sans CJK SC",sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(txt, 0, 3);
+  if (!zero) { g.font = 'bold 11px "Microsoft YaHei UI","Noto Sans CJK SC",sans-serif'; g.fillStyle = '#E8473B'; g.fillText('下班倒计时', 0, 52); }
+  g.restore();
+}
+
+function checkMode(force) {
+  const c = ctxNow(); if (!c) return;
+  modeCtx = c;
+  extraTick(c);
+  const prev = mode;
+  if (c.mode === prev && !force) return;
+  mode = c.mode;
+  document.body.dataset.mode = mode;
+  if (debug) console.log('[mode]', prev, '→', mode, c.status, c.part);
+  if (prev == null || resting || eatMode || drag || frozen) return;
+  onModeChange(prev, mode, c);
+}
+function onModeChange(prev, next, c) {
+  if (next === 'off') {
+    const zero = (prev === 'work' || prev === 'moyu') && c.status === 'after';
+    if (zero) { cd.zeroUntil = performance.now() + 2200; cd.finalStarted = false; if (!SHOT) return play('laugh', { say: line('countdown:zero') || '下班！！哟齁齁齁' }); }
+    const t = line('enter:off');
+    if (c.status === 'lunch') return play('chin', { say: t || '饭呢。' });
+    return play('laugh', { say: t || '下班了。' });
+  }
+  if (next === 'moyu') return play('shh', { say: line('enter:moyu') || '嘘。' });
+  if (next === 'work' && prev === 'moyu') return play('thumb', { say: line('exit:moyu') || '收。' });
+  if (next === 'work') return play(Math.random() < 0.5 ? 'stretch' : 'shrug', { say: line('enter:work') || '唉。上班了。' });
+}
+// 摸鱼开关变了但模式没变（比如下班时间点了“开始摸鱼”）
+function onMoyuToggle(on) {
+  const c = ctxNow(); if (!c) return;
+  if (resting || eatMode || drag) return;
+  if (on) play('shrug', { say: c.status === 'working' ? '嘘。' : (line('moyu:outside') || '不是上班时间。') });
+  else play('thumb', { say: '摸完了。' });
+}
+
+function moveWin() { api.move(Math.round(win.x), Math.round(win.y), eatMode); }
+
+// ---------- 拖拽 ----------
+let drag = null;
+function beginDrag(grab) {
+  if (visits) visits.abort('drag');
+  if (resting) { resting = false; sleeping = false; rest.wake(clockNow()); }
+  poke();
+  drag = { vx: 0, lastX: cursor.cx, lastT: performance.now(), grab };
+  api.dragStart();
+  hideBubble();
+  const g = M.actions.dangle.grip;
+  // 让奶蛙举起的手正好在鼠标抓住的位置
+  start({ name: 'dangle', mode: 'loop', fx: () => ({ dx: grab.x - g[0], dy: Math.min(0, grab.y - g[1]), rot: Math.max(-0.25, Math.min(0.25, -drag?.vx / 4000 || 0)) }) });
+}
+function endDrag() {
+  if (!drag) return;
+  const grab = drag.grab; drag = null;
+  api.dragEnd();
+  setTimeout(() => fall(grab), 30);
+}
+function fall(grab) {
+  if (groundY() - win.y > UMB_MIN * k) return umbrellaDrop(grab);
+  let vy = 0;
+  const g = M.actions.dangle.grip;
+  const off = { dx: grab.x - g[0], dy: Math.min(0, grab.y - g[1]) };
+  const g2 = 2600 * k;
+  start({
+    name: 'fall', sprite: 'dangle', mode: 'loop', rate: 1.6,
+    fx: (t) => ({ dx: off.dx * Math.max(0, 1 - t * 4), dy: off.dy * Math.max(0, 1 - t * 4) }),
+    update: (dt) => {
+      const gy = groundY();
+      if (win.y >= gy) { win.y = gy; moveWin(); return true; }
+      vy += g2 * dt; win.y = Math.min(gy, win.y + vy * dt); moveWin();
+    },
+    onEnd: () => {
+      win.x = Math.max(wa.x - sx(BX) + 40 * k, Math.min(wa.x + wa.width - sx(BX) - 40 * k, win.x)); moveWin();
+      // 落地：压扁一下再弹回
+      start({
+        name: 'land', sprite: 'idle', mode: 'loop', dur: 0.45,
+        fx: (t) => { const u = Math.sin(Math.min(1, t / 0.45) * Math.PI); return { sqx: 1 + 0.16 * u, sqy: 1 - 0.2 * u }; },
+        onEnd: () => (Math.random() < 0.5 ? play('laugh', { say: '哟齁齁齁' }) : idle(rand(2, 5))),
+      });
+    },
+  });
+}
+
+// ---------- 气泡 ----------
+const bubble = document.getElementById('bubble');
+const bubbleText = document.getElementById('bubbleText');
+const bubbleExtra = document.getElementById('bubbleExtra');
+let bubbleTimer = null;
+function say(text, ms = 2200, opts = {}) {
+  if (frozen && !opts.force) return;
+  bubbleText.textContent = text;
+  bubbleExtra.innerHTML = '';
+  bubble.classList.toggle('sleep', !!opts.sleep);
+  bubble.classList.toggle('ask', false);
+  bubble.hidden = false;
+  clearTimeout(bubbleTimer);
+  if (ms > 0) bubbleTimer = setTimeout(hideBubble, ms);
+}
+// 按当前情境从台词表里挑一句说（trigger: idle / click / hover / wake / sleep / enter:* ...）
+function currentOutfit() { return settings ? Outfit.resolve(settings.outfit || 'auto', new Date(clockNow())) : null; }
+function outfitName(id) { const o = Outfit.OUTFITS.find((x) => x.id === id); return o ? o.name : ''; }
+function ctxNow() {
+  if (!settings) return null;
+  const c = Mode.context(settings.salary, clockNow(), settings.moyu);
+  const o = currentOutfit();
+  c.aff = affValue(); c.affTier = affTier();
+  c.belly = bellyLevel; c.count = bellyInfo.count; c.outfit = o || 'none'; c.outfitName = outfitName(o);
+  return c;
+}
+/** 带额外变量（size / count …）挑一句 */
+function lineWith(trigger, extra) {
+  const c = ctxNow(); if (!c) return null;
+  Object.assign(c, extra || {});
+  const r = Mode.pickLine(lines, c, trigger, { recent: recentLines });
+  if (!r) return null;
+  recentLines.push(r.raw); if (recentLines.length > 14) recentLines.shift();
+  return r.text;
+}
+function line(trigger) {
+  const c = ctxNow(); if (!c) return null;
+  const r = Mode.pickLine(lines, c, trigger, { recent: recentLines });
+  if (!r) return null;
+  recentLines.push(r.raw); if (recentLines.length > 14) recentLines.shift();
+  return r.text;
+}
+function talk(trigger, ms = 2400, opts = {}) { const t = line(trigger); if (t) say(t, ms, opts); return t; }
+function hideBubble() { bubble.hidden = true; bubble.classList.remove('ask'); clearTimeout(bubbleTimer); }
+let lastHead = { x: BX, y: BY - STAND };
+function placeBubble() {
+  if (bubble.hidden) return;
+  const hx = sx(lastHead.x), hy = sy(lastHead.y);
+  const bw = bubble.offsetWidth, bh = bubble.offsetHeight;
+  let x = Math.max(4, Math.min(win.width - bw - 4, hx - bw / 2));
+  let y = Math.max(4, hy - bh - 12 * k);
+  bubble.style.translate = `${Math.round(x)}px ${Math.round(y)}px`;
+  bubble.style.setProperty('--tail', Math.round(Math.max(14, Math.min(bw - 14, hx - x))) + 'px');
+}
+
+// ---------- 工资小条 ----------
+const chip = document.getElementById('chip');
+let hoverUntil = 0;
+function updateChip(now) {
+  const show = settings && !eatMode && !frozen?.noChip && (settings.showWageChip || now < hoverUntil || (frozen && frozen.chip)) && bubble.hidden;
+  chip.hidden = !show;
+  if (!show || !S) return;
+  const r = S.compute(settings.salary, clockNow(), settings.moyu);
+  let t = (mode ? Mode.MODE_SHORT[mode] + ' · ' : '') + (r.status === 'off' ? '今天休息' : `今天到手 ¥${S.fmtMoney(r.earned)}`);
+  if (r.moyuActive) t += `  ·  摸鱼中 ${S.fmtDuration(r.moyuSec)}`;
+  else if (r.status === 'working' || r.status === 'lunch') t += `  ·  下班还有 ${S.fmtDuration(r.remainingSec)}`;
+  else if (r.status === 'after') t += '  ·  已下班';
+  if (chip.textContent !== t) chip.textContent = t;
+  chip.style.top = Math.max(4, sy(lastHead.y) - 34 * k) + 'px';
+}
+
+// ---------- 鼠标：逐像素命中 ----------
+let solid = false, hoverStart = 0, hoverFired = false;
+let down = null, clickTimes = [], clickTimer = null, pendingClick = null;
+
+function hitAt(x, y) {
+  if (x < 0 || y < 0 || x >= win.width || y >= win.height) return null;
+  const px = ctx.getImageData(Math.floor(x * dpr), Math.floor(y * dpr), 1, 1).data;
+  if (!window.NaiwaOpacity.hit(px[3])) return null;   // 精灵本身的 alpha，和透明度设置无关
+  const stY = y / k - STAGE_Y;
+  return stY < HEAD_LINE ? 'head' : 'belly';
+}
+function setSolid(v) { if (v !== solid) { solid = v; api.setIgnore(!v); } }
+
+window.addEventListener('mousemove', (e) => {
+  const part = hitAt(e.clientX, e.clientY);
+  const overUi = !!(e.target && e.target.closest && e.target.closest('.hit'));
+  setSolid(!!part || overUi || !!drag || !!down);
+  const now = performance.now();
+  if (part) {
+    hoverUntil = now + 2500;
+    if (!hoverStart) hoverStart = now;
+    if (!resting && Math.random() < 0.05) poke();
+    if (!hoverFired && now - hoverStart > 2600 && current && current.name === 'idle' && !eatMode && !resting) { hoverFired = true; poke(); play('tiltSmile', { say: line('hover') || '嘿嘿。' }); }
+  } else { hoverStart = 0; hoverFired = false; }
+  if (down && !drag && !eatMode && Math.hypot(e.screenX - down.sx, e.screenY - down.sy) > 6) beginDrag(down.grab);
+});
+window.addEventListener('mouseleave', () => { hoverStart = 0; if (!drag) setSolid(false); });
+window.addEventListener('mousedown', (e) => {
+  if (e.button !== 0) return;
+  const part = hitAt(e.clientX, e.clientY);
+  if (!part) return;
+  poke();
+  down = { sx: e.screenX, sy: e.screenY, part, grab: { x: e.clientX / k - STAGE_X, y: e.clientY / k - STAGE_Y } };
+});
+window.addEventListener('mouseup', (e) => {
+  if (e.button !== 0) return;
+  const d = down; down = null;
+  if (drag) return endDrag();
+  if (d && !eatMode) onClick(d.part);
+});
+window.addEventListener('contextmenu', (e) => {
+  if (hitAt(e.clientX, e.clientY)) { e.preventDefault(); api.contextMenu(); }
+});
+
+let clickMuteUntil = 0;
+function onClick(part) {
+  const now = performance.now();
+  if (now < clickMuteUntil) return;
+  clickTimes = clickTimes.filter((t) => now - t < 1500); clickTimes.push(now);
+  poke();
+  if (resting) { clickTimes = []; clickMuteUntil = now + 1200; return wakeUp(); }
+  if (current && ['wake', 'sleepIn'].includes(current.name)) return;
+  if (sleeping) { clickTimes = []; return play('shock', { say: line('wake') || '！！' }); }
+  clearTimeout(clickTimer);
+  if (clickTimes.length >= 4) { // 连点：气鼓鼓 / 抱头
+    clickTimes = []; pendingClick = null; clickMuteUntil = now + 1500;
+    return play(Math.random() < 0.6 ? 'angry' : 'shock', { say: '哼。' });
+  }
+  const isDouble = !!pendingClick;
+  pendingClick = part;
+  clickTimer = setTimeout(() => {
+    const p = pendingClick; pendingClick = null;
+    if (isDouble) return play('mabu', { say: Math.random() < 0.5 ? '哈！' : null });
+    if (p === 'belly' && bellyLevel >= 3 && settings.bellyHint !== false) return play('shock', { say: line('belly:hint') || '肚子……满了。右键「吐出来」。' });
+    if (p === 'belly') return play('laugh', { say: Math.random() < 0.6 ? '哟齁齁齁' : (line('click') || '哟齁齁齁') });
+    if (p === 'head') return play('sideEye', { say: Math.random() < 0.45 ? '……哦。' : (line('click') || '……哦。') });
+    return play(pick(['thumb', 'wave', 'laugh']));
+  }, 270);
+}
+
+// ---------- 吃文件 ----------
+const fileIcon = document.getElementById('fileIcon');
+const P = M.actions.point, E = M.actions.eat;
+let eatReq = null;
+// 根据文件位置（真实图标或鼠标位置）算奶蛙窗口该站在哪
+function eatStand(req) {
+  const side = req.side === 'left' ? 1 : -1;       // 从左边进来 → 文件在它右手边
+  const half = req.rect ? Math.max(26, req.rect.width / 2 + 8) : 26;
+  const tipX = side > 0 ? P.tip[0] + half / k : SW - P.tip[0] - half / k, tipY = P.tip[1];
+  const target = { x: sx(tipX), y: sy(tipY) };
+  const w = req.workArea || wa;
+  const minY = w.y - sy(BY - STAND) + 8;
+  const maxY = w.y + w.height - win.height + GROUND_PX * k;
+  return { side, x: req.x - target.x, y: Math.max(minY, Math.min(maxY, req.y - target.y)) };
+}
+async function eatFlow(req) {
+  if (visits) visits.abort('eat');
+  eatMode = true; eatReq = req;
+  if (resting) { resting = false; sleeping = false; rest.wake(clockNow()); }
+  poke();
+  hideBubble();
+  if (drag) { drag = null; api.dragEnd(); }
+  wa = req.workArea || wa;
+  const st0 = eatStand(req);
+  const side0 = st0.side;
+  const startX = side0 > 0 ? wa.x - sx(BX) - sx(SW) / 2 : wa.x + wa.width - sx(BX) + sx(SW) / 2;
+  win.x = startX; win.y = st0.y; moveWin();
+  const dist = Math.abs(st0.x - startX);
+  const speed = Math.max(170, dist / 4.5) / k;
+  if (debug) console.log('[eat] start', req.src, req.locating ? '(locating…)' : '', JSON.stringify(st0));
+  await new Promise((res) => walkTo(() => eatStand(eatReq), { speed, onEnd: res }));
+  // 等一下定位结果（最多再等 1 秒）
+  for (let i = 0; i < 10 && req.locating; i++) await wait(100);
+  const st = eatStand(req);
+  if (Math.abs(st.x - win.x) > 2 || Math.abs(st.y - win.y) > 2) await new Promise((res) => walkTo(() => eatStand(eatReq), { speed, onEnd: res }));
+  const side = st.side;
+  // 指一指 + 问
+  fileIcon.style.left = Math.round(req.x - win.x) + 'px';
+  fileIcon.style.top = Math.round(req.y - win.y) + 'px';
+  fileIcon.classList.toggle('folder', !!req.isDir);
+  fileIcon.classList.toggle('real', !!req.rect);
+  fileIcon.style.transform = 'translate(-50%,-50%)';
+  fileIcon.hidden = false;
+  start({ name: 'point', hold: 9999, mirror: side < 0 });
+  if (!req.exists) {
+    say('……找不到这个。', 2600, { force: true });
+    await wait(2800);
+    await endPoint();
+    return leave(side, '……');
+  }
+  const ok = await ask(req);
+  await endPoint();
+  if (!ok) {
+    fileIcon.hidden = true;
+    await playAsync('shrug', { say: '那算了。' });
+    return leave(side);
+  }
+  const res = await eatAnim(req);
+  if (!res.ok) {
+    say('吃不下：' + (res.error || '没吃进去'), 4200, { force: true });
+    await playAsync('shock', { say: null });
+    await wait(1500);
+  }
+  return leave(side);
+}
+function onEatTarget(t) {
+  if (!eatReq || !eatMode) return;
+  eatReq.locating = false;
+  if (!t.found) { if (debug) console.log('[eat] icon not found, using cursor'); return; }
+  Object.assign(eatReq, { x: t.x, y: t.y, rect: t.rect, workArea: t.workArea, side: t.side, src: t.src });
+  if (debug) console.log('[eat] real icon', t.src, Math.round(t.x), Math.round(t.y), t.side);
+}
+function endPoint() {
+  return new Promise((res) => { if (!current || current.name !== 'point') return res(); current.onEnd = res; releaseHold(current); });
+}
+
+function ask(req, title) {
+  return new Promise((resolve) => {
+    bubbleText.textContent = title || '是这个吗？';
+    bubbleExtra.innerHTML = '';
+    const name = document.createElement('div'); name.className = 'fname'; name.textContent = (req.isDir ? '📁 ' : '') + req.name; name.title = req.path;
+    const row = document.createElement('div'); row.className = 'btns';
+    const yes = document.createElement('button'); yes.className = 'hit yes'; yes.textContent = '确定';
+    const no = document.createElement('button'); no.className = 'hit no'; no.textContent = '算了';
+    row.append(yes, no); bubbleExtra.append(name, row);
+    bubble.classList.add('ask'); bubble.classList.remove('sleep');
+    bubble.hidden = false; clearTimeout(bubbleTimer);
+    const done = (v) => { clearTimeout(to); hideBubble(); setSolid(false); resolve(v); };
+    const to = setTimeout(() => done(false), 30000);
+    yes.onclick = () => done(true);
+    no.onclick = () => done(false);
+    if (autoConfirm) setTimeout(() => (autoConfirm === 'no' ? no : yes).click(), 1200); // 自动化测试用
+    console.log('[eat] asking', req.name);
+  });
+}
+
+async function eatAnim(req, trashP, opts = {}) {
+  const trash = trashP || api.eatConfirm(req.path); // 一边张嘴一边去回收站
+  let result = null; trash.then((r) => { result = r; });
+  const from = { x: parseFloat(fileIcon.style.left), y: parseFloat(fileIcon.style.top) };
+  fileIcon.classList.remove('real');   // 真实图标上只画了虚线圈；开吃时换成飞进嘴里的小文件
+  const mouth = { x: sx(E.mouth[0]), y: sy(E.mouth[1]) };
+  const openT = E.mouthFrame / FPS;           // 嘴张到最大的时刻
+  const T0 = Math.max(0.2, openT - 0.45), T1 = openT + 0.15;
+  return new Promise((resolve) => {
+    let aborted = false;
+    start({
+      name: 'eat',
+      update: (dt, t) => {
+        if (t > T0 && t < T1) { // 吸进嘴里
+          const u = smooth((t - T0) / (T1 - T0));
+          fileIcon.style.left = (from.x + (mouth.x - from.x) * u) + 'px';
+          fileIcon.style.top = (from.y + (mouth.y - from.y) * u) + 'px';
+          fileIcon.style.transform = `translate(-50%,-50%) scale(${1 - 0.85 * u}) rotate(${u * 540}deg)`;
+        } else if (t >= T1) fileIcon.hidden = true;
+        if (t > T1 && result && !result.ok && !aborted) { // 没删成功：吐出来
+          aborted = true; fileIcon.hidden = false; fileIcon.style.transform = 'translate(-50%,-50%)';
+          fileIcon.style.left = from.x + 'px'; fileIcon.style.top = from.y + 'px';
+          return true;
+        }
+        if (opts.chew && t > T1 + 0.5 && !current.chewed) { current.chewed = true; say(line('eat:chew') || '嚼嚼。', 1800, { force: true }); }
+        if (!opts.chew && t > 4.2 && !current.burped) { current.burped = true; say('嗝。', 1600, { force: true }); }
+      },
+      onEnd: async () => {
+        if (!result) result = await trash;
+        if (result && result.ok) api.affect('eat');
+        if (aborted || !result.ok) { setTimeout(() => { fileIcon.hidden = true; }, 2500); }
+        resolve(result);
+      },
+    });
+  });
+}
+
+
+// ---------- 1.4：把文件 / 文件夹拖到奶蛙身上喂它（永远只进回收站）----------
+let dropping = false;
+async function dropFlow(paths, pt) {
+  if (dropping || eatMode || drag || !paths || !paths.length) return;
+  dropping = true;
+  try {
+    poke();
+    if (resting) await new Promise((r) => wakeUp(r));
+    eatMode = true; hideBubble(); props = [];
+    const items = (await api.eatStat(paths)).filter((i) => i.exists);
+    if (!items.length) { say('……找不到这个。', 2400, { force: true }); await wait(2400); return; }
+    const total = items.reduce((a, i) => a + i.bytes, 0);
+    const req = { name: items.length === 1 ? items[0].name : `${items.length} 个项目（${Belly.fmtSize(total)}）`, isDir: items.length === 1 && items[0].isDir, path: items[0].path };
+    start({ name: 'idle', mode: 'loop', dur: 9999 });
+    const px = pt && Number.isFinite(pt.x) ? pt.x : win.width / 2, py = pt && Number.isFinite(pt.y) ? pt.y : win.height * 0.55;
+    fileIcon.style.left = px + 'px'; fileIcon.style.top = py + 'px'; fileIcon.style.transform = 'translate(-50%,-50%)';
+    fileIcon.classList.toggle('folder', req.isDir); fileIcon.classList.remove('real'); fileIcon.hidden = false;
+    let ok = true;
+    if (!(settings && settings.skipEatConfirm) || autoConfirm === 'no') ok = await ask(req, lineWith('eat:ask') || '吃这个？');
+    if (!ok) {
+      fileIcon.hidden = true;
+      await playAsync('shrug', { say: line('eat:refuse') || '那算了。' });
+      return;
+    }
+    const trashAll = Promise.all(items.map((i) => api.eatConfirm(i.path))).then((rs) => { const bad = rs.find((r) => !r.ok); return bad ? { ok: false, error: bad.error } : { ok: true }; });
+    const res = await eatAnim(req, trashAll, { chew: true });
+    if (!res.ok) { say('吃不下：' + (res.error || '没吃进去'), 4200, { force: true }); await playAsync('shock', { say: null }); await wait(1500); return; }
+    if (items.some((i) => i.bytes > Belly.CHOKE_BYTES) || total > Belly.CHOKE_BYTES) {   // 大文件：噎住
+      if (debug) console.log('[drop] choke');
+      addProp(2.3, (g, t) => drawDizzy(g, lastHead.x, lastHead.y - 16, t));
+      await playAsync('shock', { say: line('eat:choke') || '咳——！！' });
+      await wait(250);
+      api.affect('eatBig');
+      if (visits && settings.visits !== false && !SHOT && !visits.visiting) { try { await visits.helpEat(); } catch (e) { console.error(e); } }
+    }
+    const size = Belly.fmtSize(total);
+    if (debug) console.log('[drop] eaten', items.length, size);
+    await playAsync('tiltSmile', { say: lineWith('eat:burp', { size, count: bellyInfo.count + items.length }) || `已消化 ${size}。` });
+  } finally {
+    fileIcon.hidden = true; eatMode = false; dropping = false; hideBubble();
+    if (!current || current.name === 'idle') idle(rand(2, 4));
+  }
+}
+
+async function leave(side, line) {
+  if (line) say(line, 1500, { force: true });
+  const edgeX = side > 0 ? wa.x - sx(BX) - sx(SW) / 2 - 10 : wa.x + wa.width - sx(BX) + sx(SW) / 2 + 10;
+  await new Promise((res) => walkTo(edgeX, { y: win.y, speed: 160, onEnd: res }));
+  // 从同一边沿着屏幕底部走回来
+  win.y = groundY();
+  win.x = edgeX; moveWin();
+  const inX = side > 0 ? wa.x - sx(BX) + rand(140, 420) * k : wa.x + wa.width - sx(BX) - rand(140, 420) * k;
+  await new Promise((res) => walkTo(inX, { onEnd: res }));
+  eatMode = false;
+  fileIcon.hidden = true;
+  api.eatDone();
+  idle(rand(2, 5));
+}
+
+function playAsync(name, opts = {}) { return new Promise((res) => play(name, { ...opts, onEnd: res })); }
+function wait(ms) { return new Promise((r) => setTimeout(r, ms)); }
+
+// ---------- 互动（右键菜单） ----------
+// 每个互动 = 一段专门生成的奶蛙反应动画 + 代码画的道具/特效（画在 fx 层，不参与点击命中）+ 一句冷淡台词
+let props = [];                       // { t0, dur, draw(ctx, t) }  t = 秒（相对 t0）
+function addProp(dur, draw, delay = 0) { props.push({ t0: performance.now() / 1000 + delay, dur, draw }); }
+const ease = (x) => 1 - Math.pow(1 - Math.max(0, Math.min(1, x)), 3);
+const lerp = (a, b, u) => a + (b - a) * u;
+const INK = '#3A3418';
+
+function interact(name, opt = {}) {
+  if (eatMode || drag) return;
+  poke();
+  if (resting) return wakeUp(() => interact(name, opt));
+  hideBubble(); props = [];
+  if (debug) console.log('[interact]', name, opt.food || '');
+  { const ev = { feed: 'feed', punch: 'punch', pat: 'pat', tickle: 'tickle', photo: 'photo' }[name]; if (ev) api.affect(ev); }
+  const F = M.actions.feed;
+  switch (name) {
+    case 'feed': {
+      const food = opt.food && opt.food !== 'random' ? opt.food : pick(['bottle', 'cookie', 'melon']);
+      const tMouth = F.mouthFrame / FPS, m = { x: F.mouth[0], y: F.mouth[1] };
+      const from = { x: SW - 18, y: -10 };
+      addProp(tMouth + 0.05, (c, t) => {
+        const u = ease(t / tMouth);
+        const x = lerp(from.x, m.x, u), y = lerp(from.y, m.y, u) - Math.sin(u * Math.PI) * 60;
+        drawFood(c, food, x, y, 1.5 - 0.8 * u, t * 7);
+      });
+      addProp(2.2, (c, t) => drawHearts(c, BX, 70, t), tMouth + 0.6);
+      start({ name: 'feed', say: { bottle: ['咕嘟。', '奶。'], cookie: ['咔嚓。', '还有吗。'], melon: ['西瓜。好。', '籽也吃了。'] }[food], sayChance: 1, sayAt: tMouth + 0.9, onEnd: () => idle() });
+      break;
+    }
+    case 'punch': {
+      const hit = 0.42, face = { x: 212, y: 118 };
+      addProp(0.75, (c, t) => {
+        let x;
+        if (t < hit) x = lerp(SW + 60, face.x + 34, ease(t / hit));
+        else x = lerp(face.x + 34, SW + 70, ease((t - hit) / 0.33));
+        drawGlove(c, x, face.y, -1);
+      });
+      addProp(0.32, (c, t) => drawBurst(c, face.x + 6, face.y - 4, t / 0.32), hit);
+      addProp(2.1, (c, t) => drawDizzy(c, BX, 78, t), hit + 0.5);
+      start({
+        name: 'punch',
+        fx: (t) => { const u = t > hit ? Math.max(0, 1 - (t - hit) / 0.35) : 0; return { dx: -14 * u, sqx: 1 + 0.08 * u, sqy: 1 - 0.1 * u }; },
+        say: '……', sayChance: 1, sayAt: 1.4,
+        onEnd: () => {
+          if (visits && settings.visits !== false && !SHOT) setTimeout(() => { visits.avenge().catch((e) => console.error(e)); }, 1200);   // 1.6：西格玛可能冲来报仇
+          return Math.random() < 0.6 ? play('angry', { say: '哼。记住你了。' }) : play('mabu', { say: '还手！' });
+        },
+      });
+      break;
+    }
+    case 'pat': {
+      const P2 = M.actions.pat;
+      addProp(3.6, (c, t) => {
+        const a = Math.min(1, t / 0.3, (3.6 - t) / 0.3);
+        const cell = P2.seq[Math.min(P2.seq.length - 1, current && current.name === 'pat' ? current.frame : 0)];
+        const top = P2.tops[cell];
+        drawHand(c, BX + Math.sin(t * 7) * 16, top - 30 + Math.abs(Math.sin(t * 7)) * 10, Math.sin(t * 7) * 0.15, a);
+      }, 0.1);
+      addProp(2.4, (c, t) => drawHearts(c, BX + 40, 90, t), 1.0);
+      start({ name: 'pat', hold: 2.6, say: pick(['……再摸一下。', '嗯。', '可以，继续。']), sayChance: 1, sayAt: 3.4, onEnd: () => idle() });
+      break;
+    }
+    case 'poke': {
+      const hit = 0.62, belly = { x: 214, y: 222 };
+      addProp(1.0, (c, t) => {
+        const x = t < hit ? lerp(SW + 40, belly.x + 8, ease(t / hit)) : lerp(belly.x + 8, SW + 50, ease((t - hit - 0.12) / 0.3));
+        drawFinger(c, x, belly.y);
+      });
+      addProp(0.25, (c, t) => drawRipple(c, belly.x - 6, belly.y, t / 0.25), hit);
+      start({ name: 'poke', say: '哟齁齁齁', sayChance: 1, sayAt: 0.9, onEnd: () => idle() });
+      break;
+    }
+    case 'tickle': {
+      const dur = (M.actions.tickle.seq.length) / FPS;
+      addProp(dur - 0.6, (c, t) => {
+        const a = Math.min(1, t / 0.25, (dur - 0.6 - t) / 0.25);
+        drawFeather(c, 238 + Math.sin(t * 16) * 10, 222 + Math.cos(t * 11) * 14, -0.6 + Math.sin(t * 16) * 0.35, a);
+      });
+      start({ name: 'tickle', say: pick(['别、别挠。', '哈……不行。']), sayChance: 1, sayAt: 0.8, onEnd: () => idle() });
+      break;
+    }
+    case 'photo': {
+      const flash = 1.75;
+      addProp(2.6, (c, t) => drawCamera(c, SW - 34, 26, t, flash));
+      addProp(0.45, (c, t) => { c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = Math.max(0, 1 - t / 0.45) * 0.85; c.fillStyle = '#fff'; c.fillRect(0, 0, fxCanvas.width, fxCanvas.height); c.restore(); }, flash);
+      start({ name: 'pose', say: '我摆好了。', sayChance: 1, sayAt: 0.7, onEnd: () => idle() });
+      break;
+    }
+    case 'lull': {
+      addProp(9, (c, t) => drawMoon(c, 60, 40, t));
+      start({ name: 'nap', hold: 8, sleep: true, onEnd: () => idle() });
+      say('……那就睡会儿。', 1800);
+      break;
+    }
+    default: return play(name);
+  }
+}
+
+// 把 #c（奶蛙）+ #fx（道具）合成到可见的 #view，透明度在这里乘
+function present() {
+  vctx.setTransform(1, 0, 0, 1, 0, 0);
+  vctx.clearRect(0, 0, viewCanvas.width, viewCanvas.height);
+  if (viewAlpha >= 0.999) { vctx.drawImage(canvas, 0, 0); vctx.drawImage(fxCanvas, 0, 0); return; }
+  // 先在不透明的中间画布上叠好（肚子 / 道具会和身体重叠），再整体乘一次透明度，避免重叠处变实
+  if (comp.width !== viewCanvas.width || comp.height !== viewCanvas.height) { comp.width = viewCanvas.width; comp.height = viewCanvas.height; }
+  cctx.setTransform(1, 0, 0, 1, 0, 0); cctx.clearRect(0, 0, comp.width, comp.height);
+  cctx.drawImage(canvas, 0, 0); cctx.drawImage(fxCanvas, 0, 0);
+  vctx.globalAlpha = viewAlpha; vctx.drawImage(comp, 0, 0); vctx.globalAlpha = 1;
+}
+function drawProps(nowS) {
+  fx.setTransform(1, 0, 0, 1, 0, 0);
+  fx.clearRect(0, 0, fxCanvas.width, fxCanvas.height);
+  drawBelly();
+  drawOutfit();
+  drawWear();
+  drawCover();
+  drawBigCountdown(fx);
+  if (!props.length) return;
+  const s = k * dpr;
+  props = props.filter((p) => nowS - p.t0 < p.dur);
+  for (const p of props) {
+    const t = nowS - p.t0;
+    if (t < 0) continue;
+    fx.save();
+    fx.setTransform(s, 0, 0, s, STAGE_X * s, STAGE_Y * s);
+    p.draw(fx, t);
+    fx.restore();
+  }
+}
+
+
+// ---- 1.4：回收站肚子（把奶白肚皮那一块按等级放大重绘，边缘羽化，不动轮廓）----
+const BELLY_OK = new Set(['idle', 'sideEye', 'shh', 'thumb', 'tiltSmile', 'shrug', 'wave', 'salute', 'squat']);
+const bcv = document.createElement('canvas'), bctx = bcv.getContext('2d');
+function poseMatrix(c, f) {
+  const s = k * dpr;
+  const m = new DOMMatrix().translate((STAGE_X + BX + (f.dx || 0)) * s, (STAGE_Y + BY + (f.dy || 0)) * s);
+  if (f.rot) m.rotateSelf(f.rot * 180 / Math.PI);
+  m.scaleSelf((c.mirror ? -1 : 1) * (f.sqx || 1) * s, (f.sqy || 1) * s).translateSelf(-BX, -BY);
+  return m;
+}
+function drawBelly() {
+  const lvl = frozen ? frozen.belly : bellyLevel;
+  if (!lastPose || !lvl || eatMode || resting) return;
+  const { c, cell, f } = lastPose;
+  if (!BELLY_OK.has(c.sprite) || (f.rot && Math.abs(f.rot) > 0.3) || !c.a.tops) return;
+  const top = c.a.tops[cell], bot = c.a.bots[cell], cx = c.a.cxs[cell];
+  if (top == null || bot == null || bot - top < 200) return;           // 只在站着的帧上画
+  const H = bot - top, g = Belly.SCALE[Math.min(3, lvl)];
+  const m = poseMatrix(c, f);
+  const ctr = m.transformPoint(new DOMPoint(cx, top + H * 0.52));
+  const rx = H * 0.27 * k * dpr * (f.sqx || 1), ry = H * 0.2 * k * dpr * (f.sqy || 1);
+  const W = Math.ceil(rx * 2 * 1.5), Hh = Math.ceil(ry * 2 * 1.5);
+  bcv.width = W; bcv.height = Hh;
+  bctx.setTransform(1, 0, 0, 1, 0, 0); bctx.clearRect(0, 0, W, Hh);
+  // 从主画布取这一块，以中心为原点放大
+  bctx.translate(W / 2, Hh / 2); bctx.scale(g, g);
+  bctx.drawImage(canvas, ctr.x - W / 2 / g, ctr.y - Hh / 2 / g, W / g, Hh / g, -W / 2 / g, -Hh / 2 / g, W / g, Hh / g);
+  bctx.setTransform(1, 0, 0, 1, 0, 0);
+  bctx.globalCompositeOperation = 'destination-in';
+  const gr = bctx.createRadialGradient(W / 2, Hh / 2, 0, W / 2, Hh / 2, 1); // 椭圆羽化遮罩
+  bctx.save(); bctx.translate(W / 2, Hh / 2); bctx.scale(rx, ry); bctx.translate(-W / 2 / rx, -Hh / 2 / ry);
+  const g2 = bctx.createRadialGradient(W / 2 / rx, Hh / 2 / ry, 0, W / 2 / rx, Hh / 2 / ry, 1);
+  void gr; g2.addColorStop(0, 'rgba(0,0,0,1)'); g2.addColorStop(0.62, 'rgba(0,0,0,1)'); g2.addColorStop(1, 'rgba(0,0,0,0)');
+  bctx.fillStyle = g2; bctx.fillRect(0, 0, W / rx, Hh / ry); bctx.restore();
+  bctx.globalCompositeOperation = 'source-over';
+  fx.setTransform(1, 0, 0, 1, 0, 0);
+  fx.drawImage(bcv, ctr.x - W / 2, ctr.y - Hh / 2);
+}
+
+// ---- 1.4：衣柜（帽子 / 头饰，跟着每帧检测到的眼睛走；没检测到眼睛的帧就不画，和墨镜一样）----
+const HAT_OK = new Set(['idle', 'sideEye', 'shh', 'thumb', 'tiltSmile', 'chin', 'squat', 'wave', 'salute', 'point', 'shrug', 'dangle', 'laugh', 'mabu', 'stretch', 'pose']);
+function drawOutfit() {
+  if (!settings || !lastPose || eatMode || resting) return;
+  const id = frozen && frozen.outfit ? frozen.outfit : currentOutfit();
+  if (!id || (frozen && !frozen.outfit)) return;
+  const { c, cell, f } = lastPose;
+  if (!HAT_OK.has(c.sprite) || (f.rot && Math.abs(f.rot) > 0.45) || !c.a.eyes) return;
+  const e = eyesAt(c.a, cell); if (!e) return;
+  const s = k * dpr;
+  fx.save();
+  fx.setTransform(s, 0, 0, s, (STAGE_X + BX + (f.dx || 0)) * s, (STAGE_Y + BY + (f.dy || 0)) * s);
+  if (f.rot) fx.rotate(f.rot);
+  fx.scale((c.mirror ? -1 : 1) * (f.sqx || 1), f.sqy || 1);
+  fx.translate(-BX, -BY);
+  const [lx, ly, rx, ry] = e, d = Math.max(26, Math.hypot(rx - lx, ry - ly));
+  fx.translate((lx + rx) / 2, (ly + ry) / 2); fx.rotate(Math.atan2(ry - ly, rx - lx) * 0.8); fx.scale(d / 33, d / 33);   // 之后一律用“眼距=33”的局部坐标
+  fx.translate(0, 10); drawHat(fx, id);
+  fx.restore();
+}
+function drawHat(c, id) {
+  // 局部坐标：原点 = 两眼中点，眼距 33；头顶约在 y=-19，头宽约 58
+  outline(c, 1.9);
+  const bumpy = (n, r, cx, cy) => { for (let i = 0; i < n; i++) { const a = i / n * Math.PI * 2; c.beginPath(); c.arc(cx + Math.cos(a) * r, cy + Math.sin(a) * r, r * 0.62, 0, Math.PI * 2); c.fill(); c.stroke(); } };
+  if (id === 'santa') {
+    c.fillStyle = '#E23B3B';
+    c.beginPath(); c.moveTo(-28, -17); c.quadraticCurveTo(-24, -52, 4, -58); c.quadraticCurveTo(26, -52, 34, -20); c.quadraticCurveTo(2, -26, -28, -17); c.closePath(); c.fill(); c.stroke();
+    c.beginPath(); c.moveTo(4, -58); c.quadraticCurveTo(26, -64, 30, -42); c.lineWidth = 8; c.strokeStyle = '#E23B3B'; c.stroke();
+    outline(c, 1.9); c.fillStyle = '#fff'; c.beginPath(); c.arc(31, -41, 7, 0, Math.PI * 2); c.fill(); c.stroke();
+    c.fillStyle = '#fff'; c.beginPath(); c.roundRect(-32, -25, 70, 12, 6); c.fill(); c.stroke();
+  } else if (id === 'newyear') {
+    c.fillStyle = '#D62E2E'; c.beginPath(); c.moveTo(-29, -15); c.quadraticCurveTo(2, -27, 33, -15); c.lineTo(33, -6); c.quadraticCurveTo(2, -18, -29, -6); c.closePath(); c.fill(); c.stroke();
+    c.fillStyle = '#fff'; c.beginPath(); c.arc(2, -15, 9, 0, Math.PI * 2); c.fill(); c.stroke();
+    c.fillStyle = '#D62E2E'; c.font = 'bold 12px "Microsoft YaHei UI","Noto Sans CJK SC",sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('福', 2, -14.5);
+    c.strokeStyle = '#D9A400'; c.lineWidth = 2; c.beginPath(); c.moveTo(33, -11); c.lineTo(41, -2); c.moveTo(33, -11); c.lineTo(43, -8); c.stroke();
+  } else if (id === 'sakura') {
+    const fl = (x, y, r, rot) => { c.save(); c.translate(x, y); c.rotate(rot); c.fillStyle = '#FFC1D3'; for (let i = 0; i < 5; i++) { c.rotate(Math.PI * 2 / 5); c.beginPath(); c.ellipse(0, -r * 0.62, r * 0.46, r * 0.62, 0, 0, Math.PI * 2); c.fill(); c.stroke(); } c.fillStyle = '#F4789C'; c.beginPath(); c.arc(0, 0, r * 0.24, 0, Math.PI * 2); c.fill(); c.restore(); };
+    fl(-12, -22, 11, 0.2); fl(8, -26, 9, 1); fl(22, -19, 7, 0.5);
+    c.fillStyle = '#FFC1D3'; for (const [x, y] of [[-26, -8], [30, 2]]) { c.beginPath(); c.ellipse(x, y, 3.2, 5, 0.7, 0, Math.PI * 2); c.fill(); c.stroke(); }
+  } else if (id === 'straw') {
+    c.fillStyle = '#E8C66A'; c.beginPath(); c.ellipse(2, -19, 46, 11, -0.05, 0, Math.PI * 2); c.fill(); c.stroke();
+    c.beginPath(); c.moveTo(-20, -21); c.quadraticCurveTo(-20, -48, 2, -48); c.quadraticCurveTo(24, -48, 24, -21); c.quadraticCurveTo(2, -14, -20, -21); c.closePath(); c.fill(); c.stroke();
+    c.fillStyle = '#E8473B'; c.beginPath(); c.moveTo(-20, -26); c.quadraticCurveTo(2, -19, 24, -26); c.lineTo(24, -20); c.quadraticCurveTo(2, -13, -20, -20); c.closePath(); c.fill(); c.stroke();
+    c.strokeStyle = 'rgba(120,90,20,.55)'; c.lineWidth = 1; for (let i = -3; i <= 3; i++) { c.beginPath(); c.moveTo(i * 10 + 2, -17); c.lineTo(i * 9 + 2, -10); c.stroke(); }
+  } else if (id === 'halloween') {
+    c.fillStyle = '#F28A1E'; c.beginPath(); c.ellipse(2, -34, 27, 20, 0, 0, Math.PI * 2); c.fill(); c.stroke();
+    c.beginPath(); c.ellipse(-12, -34, 10, 19, 0, 0, Math.PI * 2); c.stroke(); c.beginPath(); c.ellipse(16, -34, 10, 19, 0, 0, Math.PI * 2); c.stroke();
+    c.fillStyle = '#4C8F3A'; c.beginPath(); c.roundRect(-2, -58, 8, 9, 2); c.fill(); c.stroke();
+    c.fillStyle = '#3A3418'; c.beginPath(); c.moveTo(-12, -38); c.lineTo(-6, -38); c.lineTo(-9, -32); c.closePath(); c.fill(); c.beginPath(); c.moveTo(10, -38); c.lineTo(16, -38); c.lineTo(13, -32); c.closePath(); c.fill();
+    c.beginPath(); c.moveTo(-10, -26); c.lineTo(-5, -23); c.lineTo(2, -26); c.lineTo(9, -23); c.lineTo(14, -26); c.stroke();
+  } else if (id === 'cap') {
+    c.fillStyle = '#3D7BD9'; c.beginPath(); c.moveTo(-26, -17); c.quadraticCurveTo(-24, -50, 2, -50); c.quadraticCurveTo(26, -50, 29, -17); c.quadraticCurveTo(2, -22, -26, -17); c.closePath(); c.fill(); c.stroke();
+    c.fillStyle = '#2F63B5'; c.beginPath(); c.moveTo(24, -22); c.quadraticCurveTo(46, -24, 44, -15); c.quadraticCurveTo(34, -13, 24, -16); c.closePath(); c.fill(); c.stroke();
+    c.fillStyle = '#fff'; c.beginPath(); c.arc(2, -38, 3.5, 0, Math.PI * 2); c.fill();
+  }
+  void bumpy;
+}
+
+// ---- 模式小道具：上班挂工牌，摸鱼戴墨镜（跟着每帧检测到的眼睛位置走）----
+const BADGE_OK = new Set(['idle', 'walk', 'sideEye', 'salute', 'tiltSmile', 'thumb', 'wave', 'point', 'shrug']);
+const GLASSES_OK = new Set(['idle', 'sideEye', 'shh', 'thumb', 'tiltSmile', 'chin', 'squat', 'wave', 'salute', 'point', 'shrug', 'dangle']);
+function eyesAt(a, cell) {
+  if (!a.eyes) return null;
+  if (a.eyes[cell]) return a.eyes[cell];
+  for (const d of [1, -1, 2, -2]) if (a.eyes[cell + d]) return a.eyes[cell + d];   // 眨眼那几帧借用相邻帧
+  return null;
+}
+function drawWear() {
+  if (!settings || settings.wear === false || !lastPose || eatMode || resting || frozen && !frozen.wear) return;
+  const m = frozen && frozen.wear ? frozen.wear : mode;
+  if (m !== 'work' && m !== 'moyu') return;
+  const { c, cell, f } = lastPose;
+  if (m === 'work' && !BADGE_OK.has(c.sprite)) return;
+  if (m === 'moyu' && !GLASSES_OK.has(c.sprite)) return;
+  const e = eyesAt(c.a, cell); if (!e) return;
+  const s = k * dpr;
+  fx.save();
+  fx.setTransform(s, 0, 0, s, (STAGE_X + BX + (f.dx || 0)) * s, (STAGE_Y + BY + (f.dy || 0)) * s);
+  if (f.rot) fx.rotate(f.rot);
+  fx.scale((c.mirror ? -1 : 1) * (f.sqx || 1), f.sqy || 1);
+  fx.translate(-BX, -BY);
+  if (m === 'moyu') drawGlasses(fx, e); else drawBadge(fx, e);
+  fx.restore();
+}
+function drawCover() {   // 看到奶猪＆奶桃亲热：两只手捂眼，右手留一条指缝
+  const nowT = performance.now();
+  if (nowT > coverUntil || !lastPose || eatMode || resting) return;
+  const { c, cell, f } = lastPose;
+  if (!c.a.eyes) return;
+  const e = eyesAt(c.a, cell); if (!e) return;
+  const u = Math.min(1, (nowT - coverFrom) / 220, (coverUntil - nowT) / 220 + 0.001);
+  const s = k * dpr;
+  fx.save();
+  fx.setTransform(s, 0, 0, s, (STAGE_X + BX + (f.dx || 0)) * s, (STAGE_Y + BY + (f.dy || 0)) * s);
+  if (f.rot) fx.rotate(f.rot);
+  fx.scale((c.mirror ? -1 : 1) * (f.sqx || 1), f.sqy || 1);
+  fx.translate(-BX, -BY);
+  const [lx, ly, rx, ry] = e, d = Math.max(24, Math.hypot(rx - lx, ry - ly)), r = d * 0.46;
+  fx.globalAlpha = Math.min(1, Math.max(0, u));
+  [[lx, ly, false], [rx, ry, true]].forEach(([x, y, peek], i) => {
+    const yy = y + (1 - Math.max(0, u)) * d * 0.6;
+    fx.save(); fx.translate(x + (i ? 2 : -2), yy); fx.rotate(i ? 0.18 : -0.18); outline(fx, 1.8);
+    fx.fillStyle = '#7C8442';
+    fx.beginPath(); fx.ellipse(0, 0, r * 1.05, r * 0.82, 0, 0, Math.PI * 2); fx.fill(); fx.stroke();
+    fx.lineWidth = 1.3; fx.beginPath(); for (const o of [-0.5, -0.17, 0.17, 0.5]) { fx.moveTo(o * r, -r * 0.1); fx.lineTo(o * r * 1.05, -r * 0.78); } fx.stroke();
+    if (peek) { fx.globalCompositeOperation = 'destination-out'; fx.beginPath(); fx.ellipse(r * 0.02, -r * 0.3, r * 0.48, r * 0.075, 0, 0, Math.PI * 2); fx.fill(); }
+    fx.restore();
+  });
+  fx.restore();
+}
+function drawGlasses(c, e) {
+  const [lx, ly, rx, ry] = e; const d = Math.hypot(rx - lx, ry - ly), r = Math.max(7, Math.min(15, d * 0.36));
+  c.save(); c.translate((lx + rx) / 2, (ly + ry) / 2); c.rotate(Math.atan2(ry - ly, rx - lx));
+  outline(c, 1.6);
+  c.beginPath(); c.moveTo(-d / 2 + r * 0.95, -r * 0.25); c.quadraticCurveTo(0, -r * 0.75, d / 2 - r * 0.95, -r * 0.25); c.stroke();
+  for (const x of [-d / 2, d / 2]) {
+    c.fillStyle = 'rgba(18,18,24,0.94)'; c.beginPath(); c.ellipse(x, 0, r * 1.12, r * 0.88, 0, 0, Math.PI * 2); c.fill(); c.stroke();
+    c.strokeStyle = 'rgba(255,255,255,.6)'; c.lineWidth = 1.3; c.beginPath(); c.arc(x - r * 0.25, -r * 0.2, r * 0.55, Math.PI * 1.1, Math.PI * 1.45); c.stroke();
+    outline(c, 1.6);
+  }
+  c.beginPath(); c.moveTo(-d / 2 - r * 1.1, -r * 0.2); c.lineTo(-d / 2 - r * 1.1 - 5, -r * 0.55); c.moveTo(d / 2 + r * 1.1, -r * 0.2); c.lineTo(d / 2 + r * 1.1 + 5, -r * 0.55); c.stroke();
+  c.restore();
+}
+function drawBadge(c, e) {
+  const [lx, ly, rx, ry] = e; const mx = (lx + rx) / 2, my = (ly + ry) / 2, d = Math.max(24, rx - lx);
+  const cy = my + d * 1.75, w = 17, h = 22;
+  c.save();
+  c.strokeStyle = '#3D7BD9'; c.lineWidth = 2.6; c.lineCap = 'round';
+  c.beginPath(); c.moveTo(lx + d * 0.05, my + d * 0.62); c.quadraticCurveTo(mx - d * 0.15, cy - h * 0.2, mx - 2, cy - h / 2); c.stroke();
+  c.beginPath(); c.moveTo(rx - d * 0.05, my + d * 0.62); c.quadraticCurveTo(mx + d * 0.15, cy - h * 0.2, mx + 2, cy - h / 2); c.stroke();
+  c.translate(mx, cy); c.rotate(0.06); outline(c, 1.5);
+  c.fillStyle = '#FFFFFF'; c.beginPath(); c.roundRect(-w / 2, -h / 2, w, h, 2.5); c.fill(); c.stroke();
+  c.fillStyle = '#3D7BD9'; c.fillRect(-w / 2 + 0.8, -h / 2 + 0.8, w - 1.6, 4.5);
+  c.fillStyle = '#F8D060'; c.beginPath(); c.roundRect(-w / 2 + 3, -h / 2 + 7, 6, 7, 1.5); c.fill();
+  c.strokeStyle = 'rgba(58,52,24,.55)'; c.lineWidth = 1.1;
+  c.beginPath(); c.moveTo(1, -h / 2 + 8.5); c.lineTo(w / 2 - 2.5, -h / 2 + 8.5); c.moveTo(1, -h / 2 + 12); c.lineTo(w / 2 - 3.5, -h / 2 + 12); c.moveTo(-w / 2 + 3, h / 2 - 4); c.lineTo(w / 2 - 3, h / 2 - 4); c.stroke();
+  c.restore();
+}
+
+// ---- 代码画的道具（舞台坐标，线条用奶蛙同款墨色）----
+function outline(c, w = 2.2) { c.lineWidth = w; c.strokeStyle = INK; c.lineJoin = 'round'; c.lineCap = 'round'; }
+function drawFood(c, type, x, y, sc, rot) {
+  c.save(); c.translate(x, y); c.rotate(rot * 0.3); c.scale(sc, sc); outline(c);
+  if (type === 'bottle') {
+    c.fillStyle = '#fff'; c.beginPath(); c.roundRect(-11, -8, 22, 34, 7); c.fill(); c.stroke();
+    c.fillStyle = '#FFE9A8'; c.fillRect(-9.5, 6, 19, 18.5);
+    c.fillStyle = '#7FC6E8'; c.beginPath(); c.roundRect(-13, -14, 26, 8, 3); c.fill(); c.stroke();
+    c.fillStyle = '#F5B7A8'; c.beginPath(); c.ellipse(0, -20, 6, 8, 0, 0, Math.PI * 2); c.fill(); c.stroke();
+  } else if (type === 'cookie') {
+    c.fillStyle = '#D9A15B'; c.beginPath(); c.arc(0, 0, 17, 0, Math.PI * 2); c.fill(); c.stroke();
+    c.fillStyle = '#5A3A1E'; for (const [a, b] of [[-6, -5], [5, -8], [7, 4], [-4, 7], [0, 0]]) { c.beginPath(); c.arc(a, b, 2.4, 0, Math.PI * 2); c.fill(); }
+  } else {
+    c.fillStyle = '#5DAA4A'; c.beginPath(); c.moveTo(-22, -6); c.quadraticCurveTo(0, 22, 22, -6); c.closePath(); c.fill(); c.stroke();
+    c.fillStyle = '#F3F0D0'; c.beginPath(); c.moveTo(-19, -6); c.quadraticCurveTo(0, 17, 19, -6); c.closePath(); c.fill();
+    c.fillStyle = '#EE4B5A'; c.beginPath(); c.moveTo(-17, -6); c.quadraticCurveTo(0, 13, 17, -6); c.closePath(); c.fill();
+    c.fillStyle = '#2A2A2A'; for (const [a, b] of [[-8, -2], [0, 2], [8, -2]]) { c.beginPath(); c.ellipse(a, b, 1.4, 2.2, 0, 0, Math.PI * 2); c.fill(); }
+  }
+  c.restore();
+}
+function drawGlove(c, x, y, dir) {
+  c.save(); c.translate(x, y); c.scale(-dir, 1); outline(c, 2.4);
+  c.fillStyle = '#E8473B'; c.beginPath(); c.ellipse(0, 0, 22, 18, 0, 0, Math.PI * 2); c.fill(); c.stroke();
+  c.beginPath(); c.ellipse(-8, 10, 9, 7, 0.4, 0, Math.PI * 2); c.fill(); c.stroke();
+  c.fillStyle = '#fff'; c.beginPath(); c.roundRect(14, -12, 18, 24, 4); c.fill(); c.stroke();
+  c.fillStyle = 'rgba(255,255,255,.55)'; c.beginPath(); c.ellipse(-6, -8, 8, 4, -0.3, 0, Math.PI * 2); c.fill();
+  c.strokeStyle = 'rgba(58,52,24,.5)'; c.lineWidth = 2; for (let i = 0; i < 3; i++) { c.beginPath(); c.moveTo(42 + i * 9, -10 + i * 10); c.lineTo(62 + i * 9, -10 + i * 10); c.stroke(); }
+  c.restore();
+}
+function drawBurst(c, x, y, u) {
+  c.save(); c.translate(x, y); const r = 18 + 22 * ease(u); c.globalAlpha = 1 - Math.max(0, u - 0.6) / 0.4; outline(c, 2.4);
+  c.fillStyle = '#FFE14D'; c.beginPath();
+  for (let i = 0; i < 20; i++) { const a = i / 20 * Math.PI * 2, rr = i % 2 ? r * 0.55 : r; c.lineTo(Math.cos(a) * rr, Math.sin(a) * rr); }
+  c.closePath(); c.fill(); c.stroke();
+  c.fillStyle = INK; c.font = 'bold 15px "Microsoft YaHei UI","Noto Sans CJK SC",sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('砰', 0, 1);
+  c.restore();
+}
+function star(c, x, y, r) { c.beginPath(); for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, rr = i % 2 ? r * 0.45 : r; c.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr); } c.closePath(); }
+function drawDizzy(c, x, y, t) {
+  c.save(); outline(c, 1.8); c.globalAlpha = Math.min(1, (2.1 - t) / 0.3);
+  for (let i = 0; i < 3; i++) { const a = t * 5 + i * Math.PI * 2 / 3; c.fillStyle = '#FFE14D'; star(c, x + Math.cos(a) * 34, y + Math.sin(a) * 9 - 6, 7); c.fill(); c.stroke(); }
+  c.restore();
+}
+function drawHand(c, x, y, rot, a) {
+  c.save(); c.globalAlpha = a; c.translate(x, y); c.rotate(rot); c.scale(1.5, 1.5); outline(c, 1.6); c.fillStyle = '#FFE3C7';
+  c.beginPath(); c.roundRect(-18, -14, 36, 24, 10); c.fill(); c.stroke();
+  for (let i = 0; i < 4; i++) { c.beginPath(); c.roundRect(-17 + i * 9, 4, 8, 16, 4); c.fill(); c.stroke(); }
+  c.beginPath(); c.roundRect(14, -10, 16, 8, 4); c.fill(); c.stroke();
+  c.fillStyle = '#E8D0B4'; c.fillRect(-14, -30, 28, 18); c.strokeRect(-14, -30, 28, 18);
+  c.restore();
+}
+function drawFinger(c, x, y) {
+  c.save(); c.translate(x, y); outline(c, 2.2); c.fillStyle = '#FFE3C7';
+  c.beginPath(); c.roundRect(-2, -6, 30, 12, 6); c.fill(); c.stroke();           // 食指
+  c.beginPath(); c.roundRect(22, -13, 30, 28, 10); c.fill(); c.stroke();         // 拳头
+  c.fillStyle = '#E8D0B4'; c.fillRect(50, -11, 24, 24); c.strokeRect(50, -11, 24, 24);
+  c.restore();
+}
+function drawRipple(c, x, y, u) {
+  c.save(); outline(c, 2); c.globalAlpha = 1 - u;
+  for (const r of [8, 16]) { c.beginPath(); c.arc(x, y, r + u * 10, Math.PI * 0.6, Math.PI * 1.4); c.stroke(); }
+  c.restore();
+}
+function drawFeather(c, x, y, rot, a) {
+  c.save(); c.globalAlpha = a; c.translate(x, y); c.rotate(rot); outline(c, 1.8);
+  c.fillStyle = '#FFFFFF'; c.beginPath(); c.moveTo(0, 0); c.quadraticCurveTo(14, -10, 46, -4); c.quadraticCurveTo(16, 10, 0, 0); c.fill(); c.stroke();
+  c.strokeStyle = '#B9B39A'; for (let i = 1; i < 6; i++) { c.beginPath(); c.moveTo(i * 7, -1); c.lineTo(i * 7 + 5, -6 + (i % 2) * 11); c.stroke(); }
+  c.strokeStyle = INK; c.beginPath(); c.moveTo(-14, 3); c.lineTo(44, -3); c.stroke();
+  c.restore();
+}
+function drawHearts(c, x, y, t) {
+  c.save();
+  for (let i = 0; i < 3; i++) {
+    const tt = t - i * 0.35; if (tt < 0) continue;
+    const u = tt / 1.4; if (u > 1) continue;
+    c.globalAlpha = 1 - u; const hx = x + Math.sin(tt * 4 + i) * 10 + (i - 1) * 22, hy = y - u * 50, r = 7;
+    c.fillStyle = '#FF7A8A'; outline(c, 1.8);
+    c.beginPath(); c.moveTo(hx, hy + r); c.bezierCurveTo(hx - r * 2, hy - r * 0.2, hx - r * 0.6, hy - r * 1.6, hx, hy - r * 0.5);
+    c.bezierCurveTo(hx + r * 0.6, hy - r * 1.6, hx + r * 2, hy - r * 0.2, hx, hy + r); c.fill(); c.stroke();
+  }
+  c.restore();
+}
+function drawCamera(c, x, y, t, flash) {
+  c.save(); c.globalAlpha = Math.min(1, t / 0.25, (2.6 - t) / 0.3); c.translate(x, y); outline(c, 2.2);
+  c.fillStyle = '#4A4A4A'; c.beginPath(); c.roundRect(-22, -14, 44, 30, 6); c.fill(); c.stroke();
+  c.fillStyle = '#6B6B6B'; c.fillRect(-8, -19, 16, 6); c.strokeRect(-8, -19, 16, 6);
+  c.fillStyle = '#9fd3f0'; c.beginPath(); c.arc(0, 1, 9, 0, Math.PI * 2); c.fill(); c.stroke();
+  if (t > flash && t < flash + 0.6) { c.fillStyle = INK; c.font = 'bold 13px "Microsoft YaHei UI","Noto Sans CJK SC",sans-serif'; c.textAlign = 'center'; c.fillText('咔嚓', 0, 34); }
+  c.restore();
+}
+function drawMoon(c, x, y, t) {
+  c.save(); c.globalAlpha = Math.min(1, t / 0.5, (9 - t) / 0.6); outline(c, 2);
+  // 月牙：外圆弧 + 内圆弧
+  c.fillStyle = '#FFE9A8'; c.beginPath();
+  c.arc(x, y, 18, Math.PI * 0.3, Math.PI * 1.7, false);
+  c.arc(x + 9, y - 4, 15, Math.PI * 1.55, Math.PI * 0.45, true);
+  c.closePath(); c.fill(); c.stroke();
+  c.fillStyle = INK; c.font = 'bold 13px sans-serif';
+  for (let i = 0; i < 3; i++) { const u = ((t * 0.5 + i / 3) % 1); c.globalAlpha = (1 - u) * Math.min(1, (9 - t) / 0.6); c.fillText('z', x + 18 + u * 26, y + 10 - u * 30 - i * 2); }
+  c.restore();
+}
+
+// ---------- 绘制 ----------
+let dirty = true, lastKey = '', lastPose = null;
+function draw(now) {
+  const c = frozen || current;
+  if (!c || !c.a || !sheets[c.sprite]) return;
+  const a = c.a;
+  const cell = a.seq[Math.max(0, Math.min(a.seq.length - 1, c.frame))];
+  const f = c.fx ? c.fx(c.t || 0) : {};
+  const fading = now < fadeUntil;
+  const hi = wantHi() ? sheets2[c.sprite] : null;
+  lastPose = { c, cell, f };
+  const key = `${c.sprite}|${cell}|${c.mirror}|${f.rot || 0}|${f.sqx || 1}|${f.sqy || 1}|${f.dx || 0}|${f.dy || 0}|${k}|${hi ? 2 : 1}`;
+  if (!dirty && !fading && key === lastKey) return;
+  lastKey = key; dirty = false;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  if (fading) { ctx.globalAlpha = (fadeUntil - now) / fadeMs; ctx.drawImage(fade, 0, 0); ctx.globalAlpha = 1; }
+  const colN = cell % a.cols, rowN = Math.floor(cell / a.cols);
+  const s = k * dpr;
+  // 以脚底中心为原点做镜像 / 倾斜 / 压扁
+  ctx.setTransform(s, 0, 0, s, (STAGE_X + BX + (f.dx || 0)) * s, (STAGE_Y + BY + (f.dy || 0)) * s);
+  if (f.rot) ctx.rotate(f.rot);
+  ctx.scale((c.mirror ? -1 : 1) * (f.sqx || 1), f.sqy || 1);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  // 2x 表（站立 512px）在 DPR×大小 > 1 时使用；源矩形按 2 倍取，目标仍是 1x 舞台单位
+  const r = hi ? 2 : 1;
+  ctx.drawImage(hi || sheets[c.sprite], colN * a.fw * r, rowN * a.fh * r, a.fw * r, a.fh * r, a.ox - BX, a.oy - BY, a.fw, a.fh);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  // 头顶位置（给气泡 / 工资条用）
+  const top = a.tops[cell], cx = a.cxs[cell];
+  lastHead = { x: (c.mirror ? 2 * BX - cx : cx) + (f.dx || 0), y: top + (f.dy || 0) };
+}
+
+let last = performance.now(), lastSlow = 0;
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  if (!frozen && current) {
+    let ended = false;
+    const me = current;
+    const u = current.update ? current.update(dt, current.t + dt) : undefined;
+    if (u === true) ended = true;
+    if (u === 'replaced' || current !== me) { ended = false; }
+    else if (current && advance(current, dt)) ended = true;
+    if (ended && current) { const c = current; current = null; c.onEnd && c.onEnd(); if (!current) idle(); }
+  }
+  draw(now);
+  drawProps(now / 1000);
+  present();
+  placeBubble();
+  updateChip(now);
+  if (sleeping && bubble.hidden && !frozen && Math.random() < dt * (resting ? 0.08 : 0.25)) say(resting && Math.random() < 0.35 ? (line('sleep') || 'Zzz…') : 'Zzz…', 2200, { sleep: true });
+  if (now - lastSlow > 1000 && booted) {
+    lastSlow = now;
+    checkMode();
+    if (!SHOT && !resting && rest.tick(clockNow(), settings.restMinutes, busyNow()) === 'rest') goRest();
+    if (busyNow()) poke();
+    if (!SHOT && visits && settings.visits !== false) visits.tick();
+  }
+  requestAnimationFrame(frame);
+}
+
+// ---------- 工具 ----------
+function rand(a, b) { return a + Math.random() * (b - a); }
+function pick(a) { return a[Math.floor(Math.random() * a.length)]; }
+function smooth(x) { x = Math.max(0, Math.min(1, x)); return x * x * (3 - 2 * x); }
+
+function applySettings(s) {
+  const ms = s && s.moyu ? s.moyu.activeStart || null : null;
+  const toggled = booted && lastMoyuStart !== undefined && !!ms !== !!lastMoyuStart;
+  lastMoyuStart = ms;
+  settings = s;
+  if (toggled) { poke(); const pm = mode; checkMode(); if (mode === pm) onMoyuToggle(!!ms); }
+  if (booted) resize();
+  viewAlpha = window.NaiwaOpacity.clamp(s.opacity); stage.style.opacity = '';   // 不再用 CSS opacity（透明窗口上会让整只消失），只在合成时乘
+}
+
+// ---------- 截图模式（开发用） ----------
+api.onShot(async (cmd) => {
+  if (cmd.clock) { clockOffset = Date.parse(cmd.clock) - Date.now(); checkMode(); }
+  if (cmd.live) {   // 实时播放（互动 / 录 GIF 用）
+    frozen = null; props = []; if (!cmd.keepBubble) hideBubble(); fileIcon.hidden = true; dirty = true;
+    if (cmd.live === 'interact') interact(cmd.name, cmd);
+    else if (cmd.live === 'drop') { wa = await api.workArea(); win.y = groundY() - (cmd.h || 600) * k; moveWin(); umbrellaDrop({ x: BX, y: M.actions.dangle.grip[1] }, true); }
+    else if (cmd.live === 'ground') { wa = await api.workArea(); win.y = groundY(); if (cmd.x != null) win.x = cmd.x; moveWin(); idle(9999); }
+    else if (cmd.live === 'rest') goRest();
+    else if (cmd.live === 'click') onClick(cmd.part || 'belly');
+    else if (cmd.live === 'chat') { mode = null; checkMode(); idle(9999); if (cmd.name) play(cmd.name, { say: line(cmd.trigger || 'idle') }); else talk(cmd.trigger || 'idle', cmd.ms || 3000, { force: true }); }
+    else if (cmd.live === 'mode') { const pm = mode; mode = cmd.from || null; checkMode(); if (debug) console.log('[shot] mode', pm, '→', mode); }
+    else play(cmd.name, cmd.say ? { say: cmd.say } : {});
+    await wait(cmd.wait || 0);
+    api.shotAck({ name: cmd.name });
+    return;
+  }
+  const name = cmd.sprite || cmd.name;
+  const a = M.actions[name];
+  frozen = { name, sprite: name, a, frame: Math.round((cmd.f || 0) * (a.seq.length - 1)), mirror: !!cmd.mirror, chip: !!cmd.chip, noChip: !cmd.chip, wear: cmd.wear || null, outfit: cmd.outfit || null, belly: cmd.belly == null ? null : cmd.belly, t: 0, fx: cmd.fx ? () => cmd.fx : null };
+  ensureHi(name);
+  if (wantHi()) for (let i = 0; i < 40 && !sheets2[name]; i++) await wait(50);
+  current = null; dirty = true;
+  hideBubble(); fileIcon.hidden = true;
+  draw(performance.now());
+  if (cmd.say) say(cmd.say, 0, { force: true, sleep: name === 'nap' });
+  if (cmd.ask) {
+    fileIcon.style.left = cmd.ask.x + 'px'; fileIcon.style.top = cmd.ask.y + 'px'; fileIcon.hidden = false; fileIcon.style.transform = 'translate(-50%,-50%)';
+    ask({ name: cmd.ask.name, path: cmd.ask.name, isDir: false });
+  }
+  if (cmd.fileAt) { fileIcon.hidden = false; fileIcon.style.left = cmd.fileAt.x + 'px'; fileIcon.style.top = cmd.fileAt.y + 'px'; fileIcon.style.transform = cmd.fileAt.tf || 'translate(-50%,-50%)'; }
+  await wait(250);
+  api.shotAck({ name: cmd.name });
+});
+
+// ---------- 启动 ----------
+(async function boot() {
+  const init = await api.init();
+  presets = init.presets;
+  autoConfirm = init.autoConfirm; debug = init.debug;
+  clockOffset = init.clockOffset || 0;
+  if (init.lines && Array.isArray(init.lines.lines)) lines = init.lines;
+  applySettings(init.settings);
+  win.x = init.bounds.x; win.y = init.bounds.y; resize(true); watchDpr();
+  if (init.hdPetBase) sheetPrefix = init.hdPetBase;
+  const tL = performance.now();
+  await loadSheets();
+  console.log('sprites ready', Math.round(performance.now() - tL) + 'ms', M.derive1x ? 'derived 1x' : '1x files', sheetPrefix !== 'sprites/' ? 'HD pack' : 'bundled');
+  wa = await api.workArea();
+  if (!SHOT) { win.y = groundY(); moveWin(); }
+  booted = true;
+  rest.poke(clockNow());
+  checkMode();
+  api.onSettings(applySettings);
+  api.onBounds((b) => {
+    if (!b) return;
+    if (!drag && !eatMode) { win.x = b.x; win.y = b.y; }
+    resize();
+    if (b.workArea) wa = b.workArea; else api.workArea().then((w) => { wa = w; });
+  });
+  api.onCursor((c) => {
+    if (c.drag && drag) { const t = performance.now(); const dtt = Math.max(1, t - drag.lastT); drag.vx = drag.vx * 0.7 + ((c.cx - drag.lastX) / dtt * 1000) * 0.3; drag.lastX = c.cx; drag.lastT = t; }
+    cursor = c;
+    if (c.drag || (!current || (!['walk', 'runFall', 'fall', 'land', 'umbOpen', 'umbFloat', 'umbLand', 'sleepShift'].includes(current.name) && !eatMode))) { win.x = c.wx; win.y = c.wy; }
+  });
+  api.onInteract((a) => interact(a.name, a));
+  visits = createVisits({
+    api, debug, k: () => k, wa: () => wa, frogX: () => win.x + sx(BX), footY: () => win.y + sy(BY), stripTop: () => win.y + win.height - 520 * k,
+    cursor: () => (cursor && cursor.cx > -9000 ? cursor : null), settings: () => settings, affValue,
+    idleish, eatMode: () => eatMode, resting: () => resting,
+    setVisiting: (v) => { visiting = v; if (v) { poke(); dirty = true; } },
+    frogSay: (t, ms) => say(t, ms || 2000, { force: true }),
+    frogPlay: (n, o) => play(n, o || {}),
+    affect: (e) => api.affect(e),
+    weaponSeq: (init.weaponSeq || '').split(',').filter(Boolean), duoSeq: (init.duoSeq || '').split(',').filter(Boolean),
+    frogCover: (ms) => { coverFrom = performance.now(); coverUntil = coverFrom + ms; dirty = true; },
+  });
+  api.onVisit && api.onVisit(async (a) => {
+    if (eatMode || drag || visits.visiting) { say('……客人还没走。', 1600, { force: true }); return; }
+    poke(); const go = async () => {
+      const kind = a.kind === 'random' || !a.kind ? window.NaiwaVisit.pickKind(affValue()) : a.kind;
+      say(pick(['谁来了？', '……我去开门。', '来客人了。']), 1400, { force: true });
+      if (!(await visits.begin(kind, { menu: true, intimate: !!a.intimate, weapons: !!a.weapons }))) say('……他们今天没空。', 1800, { force: true });
+    };
+    resting ? wakeUp(go) : go();
+  });
+  if (init.visitTest) setTimeout(() => {   // 调试：couple+ = 强制亲密版；sigma+ = 武器日；sigma! = 报仇
+    const t = init.visitTest, kind = t.replace(/[+!]$/, ''), o = { test: true };
+    if (t.endsWith('+')) { o.intimate = true; o.weapons = true; } if (t.endsWith('!')) o.avenge = true;
+    visits.begin(kind, o);
+  }, 4000);
+  api.onReset && api.onReset(() => { // 窗口被隐藏 / 重新显示后：丢掉残留的按下 / 拖拽状态，重新判定点穿
+    down = null; if (drag) { drag = null; api.dragEnd(); }
+    solid = false; api.setIgnore(true); dirty = true;
+  });
+  window.__naiwaTest = {
+    hitCenter() { const l = lastHead; const x = sx(l.x), y = sy(l.y + 120); return { x, y, part: hitAt(x, y), spriteA: ctx.getImageData(Math.floor(x * dpr), Math.floor(y * dpr), 1, 1).data[3], viewA: vctx.getImageData(Math.floor(x * dpr), Math.floor(y * dpr), 1, 1).data[3], alpha: viewAlpha }; },
+    fakeDrag() { const h = this.hitCenter(); const mk = (t, dx) => new MouseEvent(t, { clientX: h.x + dx, clientY: h.y, screenX: 500 + dx, screenY: 500, button: 0, bubbles: true });
+      window.dispatchEvent(mk('mousedown', 0)); window.dispatchEvent(mk('mousemove', 30)); const began = !!drag; window.dispatchEvent(mk('mouseup', 30)); return began; },
+  };
+  api.onDrop && api.onDrop(({ paths, x, y }) => dropFlow(paths, { x, y }));
+  api.onDragState && api.onDragState((on) => { document.body.classList.toggle('dropover', !!on); });
+  api.onBelly && api.onBelly((b) => {
+    const prev = bellyLevel;
+    bellyInfo = { count: b.count || 0, bytes: b.bytes || 0 }; bellyLevel = b.level || 0; dirty = true;
+    if (booted && !eatMode && bellyLevel < prev && prev >= 2 && idleish()) play('tiltSmile', { say: line('belly:down') || '肚子轻了。' });
+  });
+  api.onSpit && api.onSpit(() => { if (eatMode || drag) return; poke(); const go = () => play('shock', { say: lineWith('belly:spit') || '呕——。' }); resting ? wakeUp(go) : go(); });
+  if (init.dropTest) setTimeout(() => dropFlow(init.dropTest.split('|'), { x: win.width * 0.5, y: win.height * 0.3 }), 4000);
+  api.onPlay((a) => { if (eatMode || drag) return; poke(); play(a.name, a.say ? { say: a.say } : {}); });
+  api.onClock && api.onClock((c) => { clockOffset = c.offset || 0; checkMode(); });
+  api.onEatTarget(onEatTarget);
+  api.onEat((req) => eatFlow(req).catch((e) => { console.error(e); eatMode = false; api.eatDone(); idle(); }));
+  idle(SHOT ? 9999 : 1.5);
+  requestAnimationFrame(frame);
+  api.ready();
+  if (debug) console.log('[pet] sprites loaded', Object.keys(sheets).length);
+})();

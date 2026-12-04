@@ -1,0 +1,127 @@
+{
+  "id": "sigma",
+  "name": "西格玛奶蛙",
+  "stand": 333,
+  "ink": "#7A4E00",
+  "paper": "#FFE9A8",
+  "clips": {
+    "idle": "idle",
+    "walk": "walk",
+    "laugh": "laugh",
+    "flick": "flick",
+    "flex": "flex",
+    "hammer": "hammer",
+    "slipper": "slipper",
+    "bazooka": "bazooka",
+    "nunchaku": "nunchaku",
+    "combo": "combo",
+    "aura": "aura"
+  },
+  "personality": {
+    "stoic": 0.95,
+    "protective": 0.9,
+    "sociable": 0.15,
+    "mischief": 0.3,
+    "calm": 0.7
+  },
+  "visit": {
+    "linger": [
+      14,
+      30
+    ],
+    "speed": 78,
+    "gap": 175,
+    "affinityBias": -1,
+    "guardRadius": 340,
+    "weapons": {
+      "low": 0.75,
+      "mid": 0.4,
+      "high": 0.12
+    }
+  },
+  "lines": {
+    "arrive": [
+      "我来了。",
+      "有事先找我。",
+      "……我在这。"
+    ],
+    "idle": [
+      "看着。",
+      "让开。",
+      "……"
+    ],
+    "laugh": [
+      "……噗。",
+      "哈哈哈哈——",
+      "……笑什么。"
+    ],
+    "flick": [
+      "让开。",
+      "嗯。",
+      "（弹）"
+    ],
+    "flex": [
+      "看着。",
+      "还行。"
+    ],
+    "guard": [
+      "有事先找我。",
+      "看着。",
+      "谁？"
+    ],
+    "composed": [
+      "……笑什么。",
+      "没笑。"
+    ],
+    "leave": [
+      "走了。",
+      "有事叫我。"
+    ],
+    "weapon_hammer": [
+      "锤。",
+      "别动。",
+      "砸。",
+      "咚。"
+    ],
+    "weapon_slipper": [
+      "拖鞋。",
+      "接着。",
+      "教育一下。",
+      "……啪。"
+    ],
+    "weapon_bazooka": [
+      "火箭。",
+      "三、二……",
+      "别躲。",
+      "……发射。"
+    ],
+    "weapon_nunchaku": [
+      "哼。哈。",
+      "看好了。",
+      "……哈！"
+    ],
+    "weapon_combo": [
+      "吃我一拳。",
+      "连击。",
+      "重拳。",
+      "……打。"
+    ],
+    "weapon_aura": [
+      "……（蓄力）",
+      "别惹我。",
+      "我，很，生气。"
+    ],
+    "avenge": [
+      "谁。",
+      "……谁打的。",
+      "记住了。",
+      "让我看看。"
+    ],
+    "hit": [
+      "解决。",
+      "下一个。",
+      "嗯。",
+      "……就这。"
+    ]
+  }
+}
