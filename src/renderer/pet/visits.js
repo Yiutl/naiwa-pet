@@ -146,10 +146,13 @@ export function createVisits(h) {
     const gid = 'g_duo', cid = 'couple', D = chr(cid);
     const pigX = L.targets.naizhu, peachX = L.targets.naizhu - L.dir * 62 * k, cx = (pigX + peachX) / 2, face = -L.dir;   // 双人精灵原图奶猪在左；框线朝向奶蛙
     const swapIn = () => { gcmd({ op: 'remove', gid: pig.gid }); gcmd({ op: 'remove', gid: peach.gid }); gcmd({ op: 'spawn', gid, cid, x: cx, face, clip: 'idle', z: 1 }); };
-    const swapOut = () => {
-      gcmd({ op: 'remove', gid });
-      gcmd({ op: 'spawn', gid: pig.gid, cid: pig.cid, x: pigX, face: L.dir, clip: 'idle', z: 0 });
-      gcmd({ op: 'spawn', gid: peach.gid, cid: peach.cid, x: peachX, face: L.dir, clip: 'idle', z: 1 });
+    const swapOut = (soft) => {
+      // 1.7.0：被子收尾不再硬切 —— 双人精灵淡出 + 一团“噗”的烟，两个人在烟里淡入
+      const fade = soft ? 0.55 : 0;
+      if (soft) gcmd({ op: 'fx', kind: 'poof', x: cx, y: h.footY() - 70 * k, dur: 0.9 });
+      gcmd({ op: 'remove', gid, fade });
+      gcmd({ op: 'spawn', gid: pig.gid, cid: pig.cid, x: pigX, face: L.dir, clip: 'idle', z: 0, fadeIn: fade });
+      gcmd({ op: 'spawn', gid: peach.gid, cid: peach.cid, x: peachX, face: L.dir, clip: 'idle', z: 1, fadeIn: fade });
     };
     const pigPal = { ink: chr('naizhu').ink, paper: chr('naizhu').paper }, peachPal = { ink: chr('naitao').ink, paper: chr('naitao').paper };
     const sayP = (who, key, ms = 2000) => { const t = Chars.line(D, key + '_' + who); if (t) gcmd({ op: 'say', gid, text: t, ms, slot: who, dx: who === 'pig' ? -50 : 50, ...(who === 'pig' ? pigPal : peachPal) }); };
@@ -183,11 +186,12 @@ export function createVisits(h) {
       gcmd({ op: 'play', gid, clip: act, loop: false });
       script[name]();
       await p; chk();
-      await sleep(name === 'blanket' ? 1800 : 500);
+      if (name === 'blanket') { gcmd({ op: 'freeze', gid, on: true }); await sleep(1100); }   // 定格在被子掀开那一下，再收
+      else await sleep(500);
     }
     ctx.joy = true; ctx.intimateDone = true;
     gcmd({ op: 'hush', gid });
-    swapOut(); await sleep(400);
+    swapOut(list.includes('blanket')); await sleep(list.includes('blanket') ? 900 : 400);
   }
 
   /** 西格玛的武器攻击：只打“画出来的”幽灵光标。kind = hammer|slipper|bazooka|nunchaku|combo */
@@ -206,7 +210,7 @@ export function createVisits(h) {
     void dk; void a;
     if (weapon === 'hammer') {
       const t = m('hit', 3.0); ghost(t, { style: 'blast' });
-      gcmd({ op: 'fx', kind: 'shock', gid, clip: act, at: 'hit', delay: t, dur: 0.8 });
+      gcmd({ op: 'fx', kind: 'shock', x: cu.cx + 6 * k, y: cu.cy + 14 * k, delay: t, dur: 0.8 });   // 1.7.0：冲击波砸在幽灵光标上（原来在西格玛脚下）
       later(t, () => h.frogPlay('shock', { say: null }));
     } else if (weapon === 'slipper') {
       const t = m('release', 2.6), fl = 0.4;
@@ -232,10 +236,29 @@ export function createVisits(h) {
     gcmd({ op: 'face', gid, face: L.dir }); idleG(gid, cid);
     say(gid, cid, 'hit', 1500);
   }
+  // 1.7.0：秀肌肉 / 光环的手臂伸得很开（flex 半宽约 238、aura 约 199，单位 = 舞台像素），先往外退到够远再做，做完走回来
+  const POSE_REACH = { flex: 238, aura: 199 };
+  const FROG_HALF = 52;   // 奶蛙头半宽 + 余量
+  function poseSpot(L, k, cid, role) {
+    const need = (POSE_REACH[role] || 200) + FROG_HALF, base = chr(cid).visit.gap;
+    const lo = L.wa.x + 70 * k, hi = L.wa.x + L.wa.width - 70 * k;
+    const want = L.fx - L.dir * Math.max(base, need) * k;
+    const x = Math.max(lo, Math.min(hi, want));
+    return { x, ok: Math.abs(x - L.fx) >= need * k - 8 * k, moved: Math.abs(x - L.targets[cid]) > 4 * k };
+  }
+  async function bigPose(gid, cid, L, k, role, sayKey) {
+    const sp = poseSpot(L, k, cid, role);
+    if (!sp.ok) { say(gid, cid, 'guard', 1800); return false; }   // 太挤（贴着屏幕边）：不做大动作
+    if (sp.moved) { await walkG(gid, sp.x, chr(cid).visit.speed * 1.2); gcmd({ op: 'face', gid, face: L.dir }); idleG(gid, cid); }
+    if (sayKey) say(gid, cid, sayKey, 2000);
+    await playAndWait(gid, cid, role, { face: L.dir }); idleG(gid, cid);
+    if (sp.moved) { await walkG(gid, L.targets[cid], chr(cid).visit.speed); gcmd({ op: 'face', gid, face: L.dir }); idleG(gid, cid); }
+    return true;
+  }
   /** 蓄力光环（不打光标）：纯气势 */
-  async function auraPose(gid, cid) {
-    say(gid, cid, 'weapon_aura', 2200); h.frogPlay('sideEye', { say: pick(['……（往旁边挪了挪）', '……别。']) });
-    await playAndWait(gid, cid, 'aura'); idleG(gid, cid);
+  async function auraPose(gid, cid, L, k) {
+    h.frogPlay('sideEye', { say: pick(['……（往旁边挪了挪）', '……别。']) });
+    await bigPose(gid, cid, L, k, 'aura', 'weapon_aura');
   }
   const weaponChance = (c) => (c.visit.weapons || { low: 0.7, mid: 0.35, high: 0.1 })[tierOf()];
   const pickWeapon = (last) => { if (h.weaponSeq && h.weaponSeq.length) return h.weaponSeq.shift(); const p = WEAPONS.filter((w) => w !== last); return pick(p); };
@@ -258,7 +281,7 @@ export function createVisits(h) {
       const side = L.dir; say(gid, cid, 'avenge', 2000);
       await sleep(900);
       const cu = targetCursor(L, k, -side);
-      if (Math.random() < 0.3) await auraPose(gid, cid);
+      if (Math.random() < 0.3) await auraPose(gid, cid, L, k);
       lastWeapon = pickWeapon(''); ctx.weaponsUsed++;
       await attack(gid, cid, lastWeapon, cu, L, k, cu.cx >= L.fx ? 1 : -1);
       h.frogSay(pick(['……谢了。', '过了。', '……不用这样。']), 1800);
@@ -281,7 +304,7 @@ export function createVisits(h) {
         const side = cu.cx >= L.fx ? 1 : -1; gcmd({ op: 'face', gid, face: side }); face = side;
         if (ctx.weapons || Math.random() < weaponChance(c)) {   // 1.6：低亲密度时多半直接掏武器
           lastWeapon = pickWeapon(lastWeapon); ctx.weaponsUsed++;
-          if (Math.random() < (tierOf() === 'low' ? 0.3 : 0.12)) await auraPose(gid, cid);
+          if (Math.random() < (tierOf() === 'low' ? 0.3 : 0.12)) await auraPose(gid, cid, L, k);
           const tg = targetCursor(L, k, side);
           await attack(gid, cid, lastWeapon, tg, L, k, tg.cx >= L.fx ? 1 : -1); face = L.dir; flickLast = performance.now();
           continue;
@@ -308,7 +331,7 @@ export function createVisits(h) {
       }
       if (!flexed && el > total * 0.3 && performance.now() - flickLast > 3000) {
         flexed = true;
-        if (Math.random() < 0.4) await auraPose(gid, cid); else { say(gid, cid, 'flex', 1800); await playAndWait(gid, cid, 'flex'); idleG(gid, cid); }
+        if (Math.random() < 0.4) await auraPose(gid, cid, L, k); else await bigPose(gid, cid, L, k, 'flex', 'flex');
         continue;
       }
       if (performance.now() - lastTalk > 7000 && performance.now() - flickLast > 2500) { lastTalk = performance.now(); say(gid, cid, 'guard', 1800); }
@@ -425,5 +448,12 @@ export function createVisits(h) {
     return begin('sigma', { avenge: true });
   }
   async function ensure() { if (!chars) chars = await api.chars(); return !!chr('sigma'); }
-  return { begin, helpEat, abort, tick, avenge, get visiting() { return !!cur; }, setNext(ms) { nextAt = Date.now() + ms; } };
+  let lastFB = '';
+  function frogBubble(r) {   // 奶蛙自己的气泡（屏幕坐标）→ 客人气泡避开它
+    if (!cur) { lastFB = ''; return; }
+    const key = r ? [r.x, r.y, r.w, r.h].map((v) => Math.round(v / 3)).join(',') : '';
+    if (key === lastFB) return; lastFB = key;
+    gcmd({ op: 'frogBub', r: r || null });
+  }
+  return { begin, helpEat, abort, tick, avenge, frogBubble, get visiting() { return !!cur; }, setNext(ms) { nextAt = Date.now() + ms; } };
 }

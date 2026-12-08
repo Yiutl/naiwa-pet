@@ -9,6 +9,7 @@ const Belly = require('../shared/belly');
 const Outfit = require('../shared/outfit');
 const Bin = require('./recyclebin');
 const G = require('./geometry');
+const Edge = require('./edge');
 const Locate = require('./locate');
 const Mode = require('../shared/mode');
 const Aff = require('../shared/affection');
@@ -55,6 +56,7 @@ function loadLines() {
 }
 let dropHot = false, lastIgnore = true;
 let cursorTimer = null, dragTimer = null, dragOffset = null;
+let edge = null, edgeAnim = null, posSaveT = null;   // 1.7.0 贴边隐藏状态 / 位置记忆
 let freeMove = false;            // 吃文件时允许从屏幕外走进来
 let petReady = false;
 const eatQueue = [];
@@ -115,9 +117,10 @@ function sendPet(ch, data) { if (pet && !pet.isDestroyed()) pet.webContents.send
 function createPet() {
   const { w, h } = petSize();
   const wa = screen.getPrimaryDisplay().workArea;
+  const start = rememberedStart(w, h) || { x: Math.round(wa.x + wa.width * 0.72), y: wa.y + wa.height - h };
   pet = new BrowserWindow({
     width: w, height: h,
-    x: Math.round(wa.x + wa.width * 0.72), y: wa.y + wa.height - h,
+    x: start.x, y: start.y,
     transparent: !SHOT_DIR, backgroundColor: SHOT_DIR ? '#efe6cf' : '#00000000',
     frame: false, resizable: false, movable: true, hasShadow: false, skipTaskbar: true,
     alwaysOnTop: true, focusable: !!SHOT_DIR, fullscreenable: false, maximizable: false, minimizable: false,
@@ -194,6 +197,15 @@ function placePetInner(x, y, opts) {
 }
 function settlePet(why) {
   if (!pet || pet.isDestroyed()) return;
+  if (edge && !edgeAnim) {   // 贴边中：不夹回屏幕，按（可能变了的）工作区 / 大小重新贴好
+    const b1 = pet.getBounds(); const d1 = screen.getDisplayMatching(b1);
+    const wa1 = edgeWorkArea();
+    if (wa1) edge.wa = wa1;
+    edgeMove(edge.phase, 0);
+    sendPet('pet:bounds', { ...pet.getBounds(), scaleFactor: d1.scaleFactor, workArea: edge.wa });
+    return;
+  }
+  if (edge) return;
   const b0 = pet.getBounds();
   const b = placePet(b0.x, b0.y);
   const d = screen.getDisplayMatching(b);
@@ -218,7 +230,78 @@ function startCursorTicker(ms) {
     const b = pet.getBounds();
     pet.webContents.send('cursor', { cx: c.x, cy: c.y, wx: b.x, wy: b.y });
     if (guests && guests.alive) guests.sync();
+    edgeTick(c);
   }, ms);
+}
+
+// ---------- 1.7.0 贴边隐藏 + 位置记忆 ----------
+// 拖到左 / 右 / 上边松手 → 缩到屏外只露一小截；光标靠近探头，离开 1.6 秒缩回；拖走就取消；状态存进设置，重启后照样贴着
+function kNow() { return settings().scale || 1; }
+function waOf(b) { const a = petAnchor(); return screen.getDisplayNearestPoint({ x: Math.round(b.x + a.x + a.width / 2), y: Math.round(b.y + a.y + a.height / 2) }).workArea; }
+function sameWa(a, b) { return a && b && Math.abs(a.x - b.x) < 2 && Math.abs(a.y - b.y) < 2 && Math.abs(a.width - b.width) < 2 && Math.abs(a.height - b.height) < 2; }
+/** 贴边用的工作区：优先还是原来那块屏；那块屏没了就返回 null */
+function edgeWorkArea() {
+  if (!edge) return null;
+  const ds = screen.getAllDisplays();
+  const hit = ds.find((d) => sameWa(d.workArea, edge.wa)) || ds.find((d) => d.bounds.x <= edge.wa.x + 2 && d.bounds.x + d.bounds.width >= edge.wa.x + edge.wa.width - 2 && d.bounds.y <= edge.wa.y + 2 && d.bounds.y + d.bounds.height >= edge.wa.y + edge.wa.height - 2);
+  return hit ? { ...hit.workArea } : null;
+}
+function savePos() {
+  clearTimeout(posSaveT);
+  posSaveT = setTimeout(() => { if (!pet || pet.isDestroyed() || edge || dragTimer) return; const b = pet.getBounds(); store.set({ pos: { x: b.x, y: b.y } }); }, 1200);
+}
+/** 启动位置：记住的位置还在某块屏上就用它（贴边的话先放在贴边位置，pet:ready 后再通知渲染进程） */
+function rememberedStart(w, h) {
+  const st = settings();
+  const ds = screen.getAllDisplays();
+  if (Edge.validSaved(st.edge)) {
+    const d = ds.find((dd) => sameWa(dd.workArea, st.edge.wa));
+    if (d) return Edge.edgeBounds(st.edge.side, st.edge.along, d.workArea, kNow(), 'hidden');
+    store.set({ edge: null });
+  }
+  const p = st.pos;
+  if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.y)) return null;
+  const a = petAnchor(), c = { x: p.x + a.x + a.width / 2, y: p.y + a.y + a.height / 2 };
+  const d = ds.find((dd) => c.x >= dd.workArea.x && c.x < dd.workArea.x + dd.workArea.width && c.y >= dd.workArea.y - 40 && c.y < dd.workArea.y + dd.workArea.height + 40);
+  if (!d) return null;
+  return G.clampPetPosition({ x: p.x, y: d.workArea.y + d.workArea.height - h }, { width: w, height: h }, ds, a, false);
+}
+function edgeMove(phase, ms = 220) {
+  if (!pet || pet.isDestroyed() || !edge) return;
+  clearInterval(edgeAnim); edgeAnim = null;
+  const to = Edge.edgeBounds(edge.side, edge.along, edge.wa, kNow(), phase);
+  if (ms <= 0) { placePet(to.x, to.y, { noClamp: true }); return; }
+  const from = pet.getBounds(), t0 = Date.now();
+  edgeAnim = setInterval(() => {
+    if (!pet || pet.isDestroyed() || !edge) { clearInterval(edgeAnim); edgeAnim = null; return; }
+    const u = Math.min(1, (Date.now() - t0) / ms), e = 1 - Math.pow(1 - u, 3);
+    placePet(Math.round(from.x + (to.x - from.x) * e), Math.round(from.y + (to.y - from.y) * e), { noClamp: true });
+    if (u >= 1) { clearInterval(edgeAnim); edgeAnim = null; }
+  }, 16);
+}
+function edgeEnter(side, along, wa, opts = {}) {
+  edge = { side, along, wa: { x: wa.x, y: wa.y, width: wa.width, height: wa.height }, phase: 'hidden', lastNear: 0 };
+  store.set({ edge: { side, along, wa: edge.wa } });
+  if (process.env.NAIWA_DEBUG) console.log('[naiwa] edge enter', side, along, opts.restore ? '(restore)' : '');
+  sendPet('pet:edge', { side, phase: 'hidden', enter: true, restore: !!opts.restore, workArea: edge.wa });
+  edgeMove('hidden', opts.instant ? 0 : 280);
+}
+function edgeExit(why, settle) {
+  if (!edge) return;
+  if (process.env.NAIWA_DEBUG) console.log('[naiwa] edge exit', why);
+  clearInterval(edgeAnim); edgeAnim = null; edge = null;
+  store.set({ edge: null });
+  sendPet('pet:edge', null);
+  if (settle) settlePet('edgeOut');
+}
+function edgeTick(c) {
+  if (!edge || dragTimer || edgeAnim || !pet || pet.isDestroyed()) return;
+  const k = kNow(), vr = Edge.visibleRect(pet.getBounds(), edge.wa, k);
+  const isNear = Edge.near(c, vr, (edge.phase === 'peek' ? 26 : 48) * k);
+  if (Edge.step(edge, isNear, Date.now(), { retractMs: 1600 })) {
+    sendPet('pet:edge', { side: edge.side, phase: edge.phase, workArea: edge.wa });
+    edgeMove(edge.phase, edge.phase === 'peek' ? 220 : 340);
+  }
 }
 
 function createPanel(tab) {
@@ -254,11 +337,11 @@ const INTERACTIONS = [
   ['feed', '投喂'], ['punch', '打一拳'], ['pat', '摸摸头'], ['poke', '戳肚子'], ['tickle', '挠痒痒'], ['photo', '给它拍照'], ['lull', '哄睡'],
 ];
 const FOODS = [['bottle', '奶瓶'], ['cookie', '饼干'], ['melon', '西瓜'], ['random', '随便来点']];
-function actionItems() { return ACTIONS.map(([n, l]) => ({ label: l, click: () => sendPet('pet:play', { name: n }) })); }
+function actionItems() { return ACTIONS.map(([n, l]) => ({ label: l, click: () => { edgeExit('menu', true); sendPet('pet:play', { name: n }); } })); }
 function interactItems() {
   return INTERACTIONS.map(([n, l]) => (n === 'feed'
-    ? { label: l, submenu: FOODS.map(([f, fl]) => ({ label: fl, click: () => sendPet('pet:interact', { name: 'feed', food: f }) })) }
-    : { label: l, click: () => sendPet('pet:interact', { name: n }) }));
+    ? { label: l, submenu: FOODS.map(([f, fl]) => ({ label: fl, click: () => { edgeExit('menu', true); sendPet('pet:interact', { name: 'feed', food: f }); } })) }
+    : { label: l, click: () => { edgeExit('menu', true); sendPet('pet:interact', { name: n }); } }));
 }
 // ---------- 衣柜 / 回收站肚子 ----------
 let belly = { count: 0, bytes: 0, level: 0 };
@@ -276,11 +359,11 @@ function friendsItem() {
   const have = new Set(characters.map((c) => c.id));
   const ok = (k) => Visit.KIND_CHARS[k].every((id) => have.has(id));
   return { label: '叫朋友来', submenu: [
-    { label: '随便来一个', enabled: characters.length > 0, click: () => sendPet('pet:visit', { kind: 'random' }) },
-    ...Visit.KINDS.map((k) => ({ label: Visit.KIND_LABEL[k], enabled: ok(k), click: () => sendPet('pet:visit', { kind: k }) })),
+    { label: '随便来一个', enabled: characters.length > 0, click: () => { edgeExit('visit', true); sendPet('pet:visit', { kind: 'random' }); } },
+    ...Visit.KINDS.map((k) => ({ label: Visit.KIND_LABEL[k], enabled: ok(k), click: () => { edgeExit('visit', true); sendPet('pet:visit', { kind: k }); } })),
     { type: 'separator' },
-    { label: '奶猪和奶桃（亲密时间）', enabled: ok('couple') && have.has('couple') && settings().intimate !== false, click: () => sendPet('pet:visit', { kind: 'couple', intimate: true }) },
-    { label: '西格玛奶蛙（武器日）', enabled: ok('sigma'), click: () => sendPet('pet:visit', { kind: 'sigma', weapons: true }) },
+    { label: '奶猪和奶桃（亲密时间）', enabled: ok('couple') && have.has('couple') && settings().intimate !== false, click: () => { edgeExit('visit', true); sendPet('pet:visit', { kind: 'couple', intimate: true }); } },
+    { label: '西格玛奶蛙（武器日）', enabled: ok('sigma'), click: () => { edgeExit('visit', true); sendPet('pet:visit', { kind: 'sigma', weapons: true }); } },
   ] };
 }
 function spitItem() {
@@ -430,6 +513,7 @@ function enqueueEat(p) {
 function pumpEat() {
   if (eating || !petReady || !eatQueue.length) return;
   eating = true;
+  edgeExit('eat');
   const req = eatQueue.shift();
   activeEat = req;
   hiddenBeforeEat = settings().hidden;
@@ -459,12 +543,17 @@ function setupGuests() {
 function setupIpc() {
   ipcMain.on('pet:ready', (e) => {
     petReady = true;
+    const se = settings().edge;
+    if (!edge && Edge.validSaved(se) && !SHOT_DIR && settings().edgeHide !== false) {
+      const d = screen.getAllDisplays().find((dd) => sameWa(dd.workArea, se.wa));
+      if (d) setTimeout(() => edgeEnter(se.side, se.along, d.workArea, { instant: true, restore: true }), 400); else store.set({ edge: null });
+    }
     e.sender.send('settings', settings());
     e.sender.send('pet:bounds', pet.getBounds());
     e.sender.send('belly', belly);
     pumpEat();
   });
-  ipcMain.handle('pet:init', () => ({ settings: settings(), bounds: pet.getBounds(), presets: FREQ_PRESETS, shot: !!SHOT_DIR, lines: loadLines(), clockOffset, dropTest: process.env.NAIWA_DROP || '', autoConfirm: process.env.NAIWA_AUTOCONFIRM || '', visitTest: process.env.NAIWA_VISIT || '', weaponSeq: process.env.NAIWA_WEAPONS || '', duoSeq: process.env.NAIWA_DUO || '', debug: !!process.env.NAIWA_DEBUG, hdPetBase: Hd.status().petBase, hdSprites: Hd.status().active }));
+  ipcMain.handle('pet:init', () => ({ settings: settings(), bounds: pet.getBounds(), presets: FREQ_PRESETS, shot: !!SHOT_DIR, lines: loadLines(), clockOffset, dropTest: process.env.NAIWA_DROP || '', autoConfirm: process.env.NAIWA_AUTOCONFIRM || '', visitTest: process.env.NAIWA_VISIT || '', weaponSeq: process.env.NAIWA_WEAPONS || '', duoSeq: process.env.NAIWA_DUO || '', debug: !!process.env.NAIWA_DEBUG, hdPetBase: Hd.status().petBase, hdOnly: process.env.NAIWA_HD_ONLY !== '0', hdSprites: Hd.status().active, edge: edge ? { side: edge.side, phase: edge.phase, workArea: edge.wa } : null }));
   ipcMain.on('pet:setIgnore', (_e, ignore) => {
     if (!pet || !CLICK_THROUGH) return;
     lastIgnore = !!ignore;
@@ -472,8 +561,9 @@ function setupIpc() {
     if (ignore) pet.setIgnoreMouseEvents(true, { forward: true }); else pet.setIgnoreMouseEvents(false);
   });
   ipcMain.on('pet:move', (_e, { x, y, free }) => {
-    if (!pet || dragTimer) return;
+    if (!pet || dragTimer || edge) return;
     placePet(x, y, { free: !!free });
+    if (!free) savePos();
   });
   ipcMain.handle('pet:workArea', (_e, pt) => {
     const b = pet.getBounds();
@@ -487,6 +577,7 @@ function setupIpc() {
   // 拖拽完全在主进程做：用光标 DIP 坐标的增量移动窗口，每步都带固定宽高，并夹在显示器工作区里
   ipcMain.on('pet:dragStart', () => {
     if (!pet) return;
+    if (edge) edgeExit('drag');   // 拖走 = 取消贴边（松手时如果还贴着边会重新贴上）
     const c = screen.getCursorScreenPoint(); const b = pet.getBounds();
     dragOffset = { cx: c.x, cy: c.y, bx: b.x, by: b.y };
     let lastSf = screen.getDisplayMatching(b).scaleFactor;
@@ -504,6 +595,10 @@ function setupIpc() {
   ipcMain.on('pet:dragEnd', () => {
     clearInterval(dragTimer); dragTimer = null;
     settlePet('dragEnd');
+    if (!pet || pet.isDestroyed() || eating || SHOT_DIR) return;
+    const b = pet.getBounds(), wa = waOf(b), c = screen.getCursorScreenPoint();
+    const side = settings().edgeHide === false ? null : Edge.detectEdge(b, wa, kNow(), c);
+    if (side) edgeEnter(side, Edge.alongOf(side, b), wa); else savePos();
   });
   ipcMain.on('pet:freeMove', (_e, v) => { freeMove = !!v; if (!v) settlePet('freeMoveOff'); });
   ipcMain.on('pet:contextMenu', petContextMenu);
@@ -594,6 +689,7 @@ app.whenReady().then(async () => {
     setTimeout(tick, 5000);
   }
   if (process.env.NAIWA_OPACITYTEST) require('./opacitytest').run({ getPet: () => pet, updateSettings, settings, getDragTimer: () => dragTimer });
+  if (process.env.NAIWA_EDGETEST) require('./edgetest').run({ getPet: () => pet, screen, getEdge: () => edge, settings, store, edgeEnter, edgeExit, Edge, sendPet });
   if (process.env.NAIWA_DRAGTEST) require('./dragtest').run({ getPet: () => pet, placePet, petSize, settlePet, screen });
 });
 

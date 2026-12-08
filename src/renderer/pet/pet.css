@@ -23,6 +23,8 @@ body.shot { background: radial-gradient(120% 90% at 50% 20%, #fbf3dc 0%, #efe3c2
 #bubble.sleep { font-style: italic; font-weight: 600; color: #6d6a5a; border-style: dashed; box-shadow: none; }
 #bubble.ask { padding: calc(8px * var(--k)) calc(12px * var(--k)) calc(10px * var(--k)); min-width: calc(170px * var(--k)); }
 #bubble.ask #bubbleText { font-size: calc(17px * var(--k)); }
+#bubble.edge { max-width: calc(132px * var(--k)); font-size: calc(13px * var(--k)); }
+#bubble.edge::after { display: none; }
 .fname { margin-top: calc(3px * var(--k)); font-size: calc(12px * var(--k)); font-weight: 500; color: #5b5435;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: calc(200px * var(--k)); }
 .btns { display: flex; gap: calc(8px * var(--k)); margin-top: calc(8px * var(--k)); }

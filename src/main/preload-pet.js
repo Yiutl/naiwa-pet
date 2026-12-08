@@ -45,6 +45,7 @@ contextBridge.exposeInMainWorld('naiwa', {
   onGuestEvent: on('guest:event'),
   onGuestAbort: on('guest:abort'),
   onVisit: on('pet:visit'),
+  onEdge: on('pet:edge'),
   affect: (ev) => ipcRenderer.send('aff:event', ev),
   shotAck: (d) => ipcRenderer.send('shot:ack', d),
 });

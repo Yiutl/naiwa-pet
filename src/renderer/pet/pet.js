@@ -35,6 +35,7 @@ const rest = Mode.createRest(Date.now());
 function clockNow() { return Date.now() + clockOffset; }
 let autoConfirm = '', debug = false, booted = false;
 let coverUntil = 0, coverFrom = 0;           // v1.6：捂眼（从指缝偷看）
+let edgeState = null;                      // 1.7.0 贴边隐藏：{ side: left|right|top, phase: hidden|peek, workArea }
 let visits = null, visiting = false;      // v1.5：奶家人串门导演 / 正在串门（奶蛙不乱走）
 const Aff = window.NaiwaAffection;
 function affValue() { return Aff.clamp(settings && settings.affection ? settings.affection.value : Aff.DEFAULT); }
@@ -64,7 +65,12 @@ function sheetUrl(file) { return sheetPrefix + file; }
 const hiUse = new Map(), hiLoading = new Set();
 const HI_PIN = new Set(['idle', 'walk', 'dangle']);
 const HI_MAX = 9;
-function wantHi() { return (M.scales || []).includes(2) && dpr * k > 1.05; }
+// 1.7.0 内存方案 3：装了高清包（hdOnly）就只用高清 2x 表，不再派生 1x；1x 显示时由画布高质量缩小。
+// 2x 表按需解码，按“解码后字节数”做 LRU（常驻 idle/walk/dangle + 当前动作），没有高清包时才走 1x 派生的兜底路线。
+let hdOnly = false;
+const HI_BUDGET = 360e6;
+function hiBytes(n) { const im = sheets2[n]; return im ? (im.naturalWidth || im.width) * (im.naturalHeight || im.height) * 4 : 0; }
+function wantHi() { return hdOnly || ((M.scales || []).includes(2) && dpr * k > 1.05); }
 function ensureHi(name) {
   const a = M.actions[name];
   if (!a || !a.file2 || !wantHi()) return;
@@ -80,8 +86,13 @@ function ensureHi(name) {
 }
 function evictHi() {
   const names = Object.keys(sheets2).filter((n) => !HI_PIN.has(n) && !(current && current.sprite === n) && !(resting && n === 'sleepLoop'));
-  if (names.length <= HI_MAX) return;
   names.sort((a, b) => (hiUse.get(a) || 0) - (hiUse.get(b) || 0));
+  if (hdOnly) {
+    let total = Object.keys(sheets2).reduce((t, n) => t + hiBytes(n), 0);
+    for (const n of names) { if (total <= HI_BUDGET) break; total -= hiBytes(n); sheets2[n].src = ''; delete sheets2[n]; }
+    return;
+  }
+  if (names.length <= HI_MAX) return;
   for (const n of names.slice(0, names.length - HI_MAX)) { sheets2[n].src = ''; delete sheets2[n]; }
 }
 function dropHi() { for (const n of Object.keys(sheets2)) { sheets2[n].src = ''; delete sheets2[n]; } }
@@ -109,6 +120,12 @@ async function deriveOne(n, a) {
 }
 function loadSheets() {
   const entries = Object.entries(M.actions);
+  if (hdOnly) {
+    // 只解码常驻的几张 2x，其余按需（ensureHi）；不生成任何 1x
+    return Promise.all([...HI_PIN].filter((n) => M.actions[n]).map((n) => loadOne(sheetUrl(M.actions[n].file2))
+      .then((img) => { sheets2[n] = img; hiUse.set(n, performance.now()); })
+      .catch(() => console.error('hd sprite load failed', n))));
+  }
   if (!M.derive1x) {
     return Promise.all(entries.map(([n, a]) => loadOne(sheetUrl(a.file)).then((img) => { sheets[n] = img; }).catch(() => console.error('sprite load failed', n))));
   }
@@ -196,7 +213,8 @@ function releaseHold(c) { if (c && c.mode === 'hold') c.hold = 0; }
 
 function play(name, opts = {}) {
   name = ALIAS[name] || name;
-  if (resting && !opts.noWake) return wakeUp(() => play(name, { ...opts, noWake: true }));
+  if (edgeState && ['walk', 'runFall', 'umbrella', 'lookout', 'rest', 'nap'].includes(name)) name = 'sideEye';   // 贴边时不乱跑
+  if (resting && !opts.noWake) return wakeUp(() => play(name, { ...opts, noWake: true }), { startle: true });
   if (name === 'lookout') return lookout(opts);
   if (name === 'rest') return goRest();
   if (name === 'umbrella') { win.y = Math.max(wa.y - sy(BY - STAND) + 20 * k, groundY() - 460 * k); moveWin(); return umbrellaDrop({ x: BX, y: M.actions.dangle.grip[1] }, true); }
@@ -216,6 +234,7 @@ function play(name, opts = {}) {
 
 function idle(dur) {
   if (resting) return restLoop();
+  if (edgeState) return edgeIdle();
   const p = presets[settings && settings.freq] || { gap: [7, 15] };
   const d = typeof dur === 'number' ? dur : rand(p.gap[0], p.gap[1]);
   start({ name: 'idle', dur: d, mode: 'loop', onEnd: () => next() });
@@ -226,6 +245,7 @@ function idle(dur) {
 // 闲着时的动作：按当前模式（上班 / 摸鱼 / 下班）的权重表挑，活跃度预设决定间隔和走路 / 打盹比例
 function next() {
   if (eatMode || frozen || resting) return;
+  if (edgeState) return edgeIdle();
   const p = presets[settings.freq] || { walk: 0.3, nap: 0.1 };
   const m = mode || 'off';
   if (!visiting && Math.random() < p.walk * (Mode.WALK_MUL[m] || 1)) return walkTo(randomGroundX());
@@ -338,8 +358,35 @@ function umbrellaDrop(grab, fromMenu) {
   });
 }
 
+// ---------- 1.7.0 贴边隐藏（主进程管位置，这里管样子）----------
+const FLIP_C = (71 + 329) / 2;   // 待机身体的竖直中线（舞台坐标）：上边贴边时绕它倒过来
+function edgeIdle() { start({ name: 'idle', mode: 'loop', dur: 1e9, onEnd: () => edgeIdle() }); }
+function onEdge(e) {
+  const was = edgeState;
+  if (!e) {
+    edgeState = null; dirty = true;
+    if (was) { hideBubble(); if (!drag) { idle(1.2); if (Math.random() < 0.6) setTimeout(() => !edgeState && bubble.hidden && say(line('edge:out') || '出来了。', 1600), 300); } }
+    return;
+  }
+  edgeState = { side: e.side, phase: e.phase || 'hidden', workArea: e.workArea || (was && was.workArea) || wa };
+  dirty = true;
+  if (e.enter) {
+    if (visits) visits.abort('edge');
+    if (resting) { resting = false; sleeping = false; rest.wake(clockNow()); }
+    props = []; hideBubble();
+    edgeIdle();
+    if (!e.restore && Math.random() < 0.7) setTimeout(() => edgeState && say(line('edge:hide') || '我先缩一下。', 1500), 320);
+    return;
+  }
+  if (edgeState.phase === 'peek' && (!was || was.phase !== 'peek')) {
+    poke();
+    if (current && current.name === 'idle') start({ name: 'sideEye', onEnd: () => edgeIdle() });
+    if (Math.random() < 0.45) setTimeout(() => edgeState && edgeState.phase === 'peek' && bubble.hidden && say(line('edge:peek') || '……（探头）', 1500), 250);
+  } else if (edgeState.phase === 'hidden') { hideBubble(); }
+}
+
 // ---------- 休息（长时间没人理它）----------
-function busyNow() { return visiting || eatMode || cd.phase !== 'none' || !!drag || !!frozen || !!down || (current && ['fall', 'land', 'umbOpen', 'umbFloat', 'umbLand', 'eat', 'point', 'wake', 'sleepIn'].includes(current.name)); }
+function busyNow() { return visiting || !!edgeState || eatMode || cd.phase !== 'none' || !!drag || !!frozen || !!down || (current && ['fall', 'land', 'umbOpen', 'umbFloat', 'umbLand', 'eat', 'point', 'wake', 'sleepIn', 'startle', 'startleLand'].includes(current.name)); }
 function goRest() {
   if (eatMode || drag) return;
   resting = true;
@@ -347,27 +394,95 @@ function goRest() {
   if (debug) console.log('[rest] enter');
   start({ name: 'sleepIn', say: Math.random() < 0.5 ? '……困了。' : null, sayChance: 1, sayAt: 0.3, onEnd: restLoop });
 }
+// 1.7.0 睡觉：定格在 sleepLoop 第 0 格（= sleepIn 最后一帧，腿不再乱动），只做呼吸起伏；嘴边吹鼻涕泡打呼噜（drawSnore）。
+// 不再有“翻身”时的窗口挪动。
+const SLEEP_CELL = 0;
+const SNORE = { x: 86, y: 252, period: 3.6 };          // sleepLoop 第 0 格嘴边（舞台坐标，手工标注）；一呼一吸的周期（秒）
+let snoreT0 = 0;
+function breath(t) { return Math.sin((t / SNORE.period) * Math.PI * 2 - Math.PI / 2) * 0.5 + 0.5; }   // 0 → 1 → 0（呼气时 1）
 function restLoop() {
   if (!resting) return idle();
+  snoreT0 = performance.now() / 1000;
   start({
-    name: 'sleepLoop', mode: 'loop', sleep: true, dur: rand(14, 30),
-    onEnd: () => {
-      if (!resting) return idle();
-      // 偶尔翻个身：原地挪几个像素 + 轻轻压一下
-      const shift = (Math.random() < 0.5 ? -1 : 1) * rand(3, 9) * k;
-      start({ name: 'sleepShift', sprite: 'sleepLoop', mode: 'loop', sleep: true, dur: 0.6,
-        fx: (t) => { const u = Math.sin(Math.min(1, t / 0.6) * Math.PI); return { sqx: 1 + 0.04 * u, sqy: 1 - 0.05 * u }; },
-        update: (dt) => { win.x += shift * dt / 0.6; moveWin(); }, onEnd: restLoop });
-    },
+    name: 'sleepLoop', mode: 'loop', sleep: true, dur: 3600, rate: 0, frame: SLEEP_CELL,
+    fx: (t) => { const b = breath(t); return { sqy: 1 + 0.016 * b, sqx: 1 - 0.006 * b }; },
+    onEnd: restLoop,
   });
 }
-function wakeUp(then) {
+function wakeUp(then, opts = {}) {
   if (!resting) return then ? then() : idle();
   resting = false; rest.wake(clockNow()); sleeping = false;
   hideBubble();
-  if (debug) console.log('[rest] wake');
+  if (debug) console.log('[rest] wake', opts.startle ? '(startle)' : '');
+  if (opts.startle) return startle(then);
   const t = line('wake');
   start({ name: 'wake', rate: 1.1, say: t, sayChance: 1, sayAt: 0.5, onEnd: () => (then ? then() : idle(rand(2, 4))) });
+}
+// 1.7.0 惊醒：被戳醒 / 被叫醒时——一激灵弹起来（wake 前 11 帧快放 + 抖 + 跳），头上炸“！”，鼻涕泡破掉，落地抱头（shock 后半段），再回待机
+const STARTLE_END = 10;
+function startle(then) {
+  const nowS = performance.now() / 1000;
+  props = props.filter((p) => !p.snore);
+  addProp(0.35, (c, t) => drawPop(c, SNORE.x - 10, SNORE.y - 6, t / 0.35));
+  const head = () => ({ x: lastHead.x, y: lastHead.y });
+  start({
+    name: 'startle', sprite: 'wake', mode: 'once', rate: 2.4,
+    fx: (t) => { const j = Math.max(0, 1 - t / 0.5); return { dy: -18 * Math.sin(Math.min(1, t / 0.42) * Math.PI), rot: Math.sin(t * 60) * 0.05 * j }; },
+    update: (_dt, t) => {
+      if (current.frame >= STARTLE_END || t > 0.9) {
+        const hp = head();
+        addProp(1.1, (c, tt) => drawBang(c, hp.x, hp.y - 18, tt));
+        start({ name: 'startleLand', sprite: 'shock', frame: 6, rate: 1.35,
+          fx: (tt) => { const u = Math.max(0, 1 - tt / 0.22); return { sqy: 1 - 0.08 * u, sqx: 1 + 0.06 * u }; },
+          say: line('startle') || '！！谁！', sayChance: 1, sayAt: 0.15,
+          onEnd: () => (then ? then() : idle(rand(2, 4))) });
+        return 'replaced';
+      }
+    },
+  });
+  void nowS;
+}
+function drawBang(c, x, y, t) {   // 头上炸开的“！”+ 两道惊吓线
+  const u = Math.min(1, t / 0.18), a = Math.min(1, (1.1 - t) / 0.3);
+  c.save(); c.globalAlpha = Math.max(0, a); c.translate(x, y - 10 * u); c.scale(0.6 + 0.4 * u, 0.6 + 0.4 * u);
+  outline(c, 2.2); c.fillStyle = '#FFE14D';
+  c.beginPath(); c.moveTo(-6, -40); c.lineTo(6, -40); c.lineTo(3, -12); c.lineTo(-3, -12); c.closePath(); c.fill(); c.stroke();
+  c.beginPath(); c.arc(0, -4, 4.5, 0, Math.PI * 2); c.fill(); c.stroke();
+  c.lineWidth = 2.4; c.beginPath(); c.moveTo(-20, -30); c.lineTo(-30, -38); c.moveTo(-22, -16); c.lineTo(-34, -16); c.moveTo(20, -30); c.lineTo(30, -38); c.moveTo(22, -16); c.lineTo(34, -16); c.stroke();
+  c.restore();
+}
+function drawPop(c, x, y, u) {    // 鼻涕泡“啪”地破掉
+  c.save(); c.translate(x, y); c.globalAlpha = Math.max(0, 1 - u); c.strokeStyle = '#7CC3E8'; c.lineWidth = 2; c.lineCap = 'round';
+  for (let i = 0; i < 7; i++) { const a = i / 7 * Math.PI * 2, r0 = 6 + 10 * u, r1 = 11 + 16 * u; c.beginPath(); c.moveTo(Math.cos(a) * r0, Math.sin(a) * r0); c.lineTo(Math.cos(a) * r1, Math.sin(a) * r1); c.stroke(); }
+  c.restore();
+}
+/** 睡觉时的鼻涕泡 + 飘起来的 z（舞台坐标，跟着身体呼吸缩放走） */
+function drawSnore(nowS) {
+  if (!resting || !lastPose || lastPose.c.name !== 'sleepLoop' || edgeState) return;
+  const t = nowS - snoreT0, b = breath(t), cyc = Math.floor(t / SNORE.period);
+  const ph = (t % SNORE.period) / SNORE.period;
+  const s = k * dpr, { c, f } = lastPose;
+  fx.save();
+  fx.setTransform(s, 0, 0, s, (STAGE_X + BX + (f.dx || 0)) * s, (STAGE_Y + BY + (f.dy || 0)) * s);
+  fx.scale((c.mirror ? -1 : 1) * (f.sqx || 1), f.sqy || 1); fx.translate(-BX, -BY);
+  // 每第 4 口气在最大时破一次
+  const popNow = cyc % 4 === 3 && ph > 0.52;
+  const r = popNow ? 0 : 3 + 13 * b;
+  if (r > 0.5) {
+    const x = SNORE.x - r * 0.85, y = SNORE.y + r * 0.15;
+    fx.globalAlpha = 0.85; fx.fillStyle = 'rgba(190,232,255,0.55)'; fx.strokeStyle = '#6FB6DE'; fx.lineWidth = 1.6;
+    fx.beginPath(); fx.arc(x, y, r, 0, Math.PI * 2); fx.fill(); fx.stroke();
+    fx.globalAlpha = 0.9; fx.strokeStyle = '#fff'; fx.lineWidth = 1.6; fx.beginPath(); fx.arc(x - r * 0.3, y - r * 0.3, r * 0.45, Math.PI * 1.05, Math.PI * 1.5); fx.stroke();
+  }
+  if (popNow && ph < 0.62) drawPop(fx, SNORE.x - 12, SNORE.y, (ph - 0.52) / 0.1);
+  // 呼噜的 z：吸气时往上飘
+  fx.globalAlpha = 1; fx.fillStyle = INK; fx.font = 'bold 15px "Microsoft YaHei UI","Noto Sans CJK SC",sans-serif';
+  for (let i = 0; i < 3; i++) {
+    const u = ((t / SNORE.period) + i / 3) % 1;
+    fx.globalAlpha = Math.min(1, u * 4) * (1 - u);
+    fx.save(); fx.translate(SNORE.x + 30 + u * 34 + i * 4, SNORE.y - 40 - u * 52); fx.scale(0.7 + u * 0.6, 0.7 + u * 0.6); fx.fillText('z', 0, 0); fx.restore();
+  }
+  fx.restore();
 }
 function poke() { rest.poke(clockNow()); }
 
@@ -488,6 +603,7 @@ function endDrag() {
   setTimeout(() => fall(grab), 30);
 }
 function fall(grab) {
+  if (edgeState) return edgeIdle();
   if (groundY() - win.y > UMB_MIN * k) return umbrellaDrop(grab);
   let vy = 0;
   const g = M.actions.dangle.grip;
@@ -556,7 +672,7 @@ function line(trigger) {
   return r.text;
 }
 function talk(trigger, ms = 2400, opts = {}) { const t = line(trigger); if (t) say(t, ms, opts); return t; }
-function hideBubble() { bubble.hidden = true; bubble.classList.remove('ask'); clearTimeout(bubbleTimer); }
+function hideBubble() { bubble.hidden = true; bubble.classList.remove('ask'); clearTimeout(bubbleTimer); if (visits && visits.visiting) visits.frogBubble(null); }
 let lastHead = { x: BX, y: BY - STAND };
 function placeBubble() {
   if (bubble.hidden) return;
@@ -564,8 +680,18 @@ function placeBubble() {
   const bw = bubble.offsetWidth, bh = bubble.offsetHeight;
   let x = Math.max(4, Math.min(win.width - bw - 4, hx - bw / 2));
   let y = Math.max(4, hy - bh - 12 * k);
+  bubble.classList.toggle('edge', !!edgeState);
+  if (edgeState) {   // 贴边：气泡放在屏幕里看得见的那一侧（窗口一部分在屏外）
+    const w = edgeState.workArea || wa, vx0 = Math.max(0, w.x - win.x), vx1 = Math.min(win.width, w.x + w.width - win.x), vy0 = Math.max(0, w.y - win.y), vy1 = Math.min(win.height, w.y + w.height - win.y);
+    const bodyL = sx(BX - 72), bodyR = sx(BX + 72);
+    if (edgeState.side === 'left') { x = Math.max(vx0, bodyR) + 4; y = sy(BY - STAND * 0.75); }
+    else if (edgeState.side === 'right') { x = Math.min(vx1, bodyL) - bw - 4; y = sy(BY - STAND * 0.75); }
+    else { x = bodyR + 4; y = vy0 + 8; }
+    x = Math.max(vx0 + 2, Math.min(vx1 - bw - 2, x)); y = Math.max(vy0 + 2, Math.min(vy1 - bh - 2, y));
+  }
   bubble.style.translate = `${Math.round(x)}px ${Math.round(y)}px`;
   bubble.style.setProperty('--tail', Math.round(Math.max(14, Math.min(bw - 14, hx - x))) + 'px');
+  if (visits && visits.visiting) visits.frogBubble({ x: win.x + x, y: win.y + y, w: bw, h: bh });
 }
 
 // ---------- 工资小条 ----------
@@ -588,8 +714,10 @@ function updateChip(now) {
 let solid = false, hoverStart = 0, hoverFired = false;
 let down = null, clickTimes = [], clickTimer = null, pendingClick = null;
 
+function flipY() { return edgeState && edgeState.side === 'top' ? sy(FLIP_C) * 2 : 0; }   // 上边贴边：整只奶蛙倒挂（以身体中线翻转）
 function hitAt(x, y) {
   if (x < 0 || y < 0 || x >= win.width || y >= win.height) return null;
+  const fy = flipY(); if (fy) y = fy - y;
   const px = ctx.getImageData(Math.floor(x * dpr), Math.floor(y * dpr), 1, 1).data;
   if (!window.NaiwaOpacity.hit(px[3])) return null;   // 精灵本身的 alpha，和透明度设置无关
   const stY = y / k - STAGE_Y;
@@ -634,8 +762,8 @@ function onClick(part) {
   if (now < clickMuteUntil) return;
   clickTimes = clickTimes.filter((t) => now - t < 1500); clickTimes.push(now);
   poke();
-  if (resting) { clickTimes = []; clickMuteUntil = now + 1200; return wakeUp(); }
-  if (current && ['wake', 'sleepIn'].includes(current.name)) return;
+  if (resting) { clickTimes = []; clickMuteUntil = now + 1600; return wakeUp(null, { startle: true }); }
+  if (current && ['wake', 'sleepIn', 'startle', 'startleLand'].includes(current.name)) return;
   if (sleeping) { clickTimes = []; return play('shock', { say: line('wake') || '！！' }); }
   clearTimeout(clickTimer);
   if (clickTimes.length >= 4) { // 连点：气鼓鼓 / 抱头
@@ -795,7 +923,7 @@ async function dropFlow(paths, pt) {
   dropping = true;
   try {
     poke();
-    if (resting) await new Promise((r) => wakeUp(r));
+    if (resting) await new Promise((r) => wakeUp(r, { startle: true }));
     eatMode = true; hideBubble(); props = [];
     const items = (await api.eatStat(paths)).filter((i) => i.exists);
     if (!items.length) { say('……找不到这个。', 2400, { force: true }); await wait(2400); return; }
@@ -861,7 +989,7 @@ const INK = '#3A3418';
 function interact(name, opt = {}) {
   if (eatMode || drag) return;
   poke();
-  if (resting) return wakeUp(() => interact(name, opt));
+  if (resting) return wakeUp(() => interact(name, opt), { startle: true });
   hideBubble(); props = [];
   if (debug) console.log('[interact]', name, opt.food || '');
   { const ev = { feed: 'feed', punch: 'punch', pat: 'pat', tickle: 'tickle', photo: 'photo' }[name]; if (ev) api.affect(ev); }
@@ -953,12 +1081,14 @@ function interact(name, opt = {}) {
 function present() {
   vctx.setTransform(1, 0, 0, 1, 0, 0);
   vctx.clearRect(0, 0, viewCanvas.width, viewCanvas.height);
-  if (viewAlpha >= 0.999) { vctx.drawImage(canvas, 0, 0); vctx.drawImage(fxCanvas, 0, 0); return; }
+  const fy = flipY(); if (fy) vctx.setTransform(1, 0, 0, -1, 0, fy * dpr);
+  if (viewAlpha >= 0.999) { vctx.drawImage(canvas, 0, 0); vctx.drawImage(fxCanvas, 0, 0); vctx.setTransform(1, 0, 0, 1, 0, 0); return; }
   // 先在不透明的中间画布上叠好（肚子 / 道具会和身体重叠），再整体乘一次透明度，避免重叠处变实
   if (comp.width !== viewCanvas.width || comp.height !== viewCanvas.height) { comp.width = viewCanvas.width; comp.height = viewCanvas.height; }
   cctx.setTransform(1, 0, 0, 1, 0, 0); cctx.clearRect(0, 0, comp.width, comp.height);
   cctx.drawImage(canvas, 0, 0); cctx.drawImage(fxCanvas, 0, 0);
   vctx.globalAlpha = viewAlpha; vctx.drawImage(comp, 0, 0); vctx.globalAlpha = 1;
+  vctx.setTransform(1, 0, 0, 1, 0, 0);
 }
 function drawProps(nowS) {
   fx.setTransform(1, 0, 0, 1, 0, 0);
@@ -967,6 +1097,7 @@ function drawProps(nowS) {
   drawOutfit();
   drawWear();
   drawCover();
+  drawSnore(nowS);
   drawBigCountdown(fx);
   if (!props.length) return;
   const s = k * dpr;
@@ -1022,7 +1153,9 @@ function drawBelly() {
 }
 
 // ---- 1.4：衣柜（帽子 / 头饰，跟着每帧检测到的眼睛走；没检测到眼睛的帧就不画，和墨镜一样）----
-const HAT_OK = new Set(['idle', 'sideEye', 'shh', 'thumb', 'tiltSmile', 'chin', 'squat', 'wave', 'salute', 'point', 'shrug', 'dangle', 'laugh', 'mabu', 'stretch', 'pose']);
+// 1.7.0：manifest 里每个动作的每一格都有 eyes（art/eyes17.py：检测 + 头部模板跟踪补全），白名单只按“姿势适不适合戴”来定
+const HAT_OK = new Set(['idle', 'walk', 'sideEye', 'shh', 'thumb', 'tiltSmile', 'chin', 'squat', 'wave', 'salute', 'point', 'shrug', 'dangle', 'laugh', 'mabu', 'stretch', 'pose',
+  'nap', 'pat', 'poke', 'tickle', 'angry', 'shock', 'feed', 'eat', 'selfie', 'scratch', 'punch', 'slap']);
 function drawOutfit() {
   if (!settings || !lastPose || eatMode || resting) return;
   const id = frozen && frozen.outfit ? frozen.outfit : currentOutfit();
@@ -1080,13 +1213,20 @@ function drawHat(c, id) {
 }
 
 // ---- 模式小道具：上班挂工牌，摸鱼戴墨镜（跟着每帧检测到的眼睛位置走）----
-const BADGE_OK = new Set(['idle', 'walk', 'sideEye', 'salute', 'tiltSmile', 'thumb', 'wave', 'point', 'shrug']);
-const GLASSES_OK = new Set(['idle', 'sideEye', 'shh', 'thumb', 'tiltSmile', 'chin', 'squat', 'wave', 'salute', 'point', 'shrug', 'dangle']);
+const BADGE_OK = new Set(['idle', 'walk', 'sideEye', 'salute', 'tiltSmile', 'thumb', 'wave', 'point', 'shrug', 'laugh', 'shh', 'chin', 'pose', 'stretch', 'nap', 'pat',
+  'poke', 'tickle', 'angry', 'shock', 'feed', 'eat', 'selfie', 'scratch', 'punch', 'slap', 'squat', 'mabu']);
+const GLASSES_OK = new Set(['idle', 'walk', 'sideEye', 'shh', 'thumb', 'tiltSmile', 'chin', 'squat', 'wave', 'salute', 'point', 'shrug', 'dangle', 'laugh', 'nap', 'pat',
+  'poke', 'tickle', 'angry', 'shock', 'feed', 'eat', 'selfie', 'scratch', 'stretch', 'pose', 'punch', 'slap', 'mabu']);
 function eyesAt(a, cell) {
-  if (!a.eyes) return null;
-  if (a.eyes[cell]) return a.eyes[cell];
-  for (const d of [1, -1, 2, -2]) if (a.eyes[cell + d]) return a.eyes[cell + d];   // 眨眼那几帧借用相邻帧
-  return null;
+  const E = a && a.eyes; if (!E || !E.length) return null;
+  if (E[cell]) return E[cell];
+  // 兜底（旧 manifest / 个别空格）：在最近的前后两个已知格之间线性插值，只有一边就用那一边
+  let l = cell - 1, r = cell + 1;
+  while (l >= 0 && !E[l]) l--;
+  while (r < E.length && !E[r]) r++;
+  const L = l >= 0 ? E[l] : null, R = r < E.length ? E[r] : null;
+  if (L && R) { const u = (cell - l) / (r - l); return L.map((v, i) => v + (R[i] - v) * u); }
+  return L || R || null;
 }
 function drawWear() {
   if (!settings || settings.wear === false || !lastPose || eatMode || resting || frozen && !frozen.wear) return;
@@ -1102,7 +1242,7 @@ function drawWear() {
   if (f.rot) fx.rotate(f.rot);
   fx.scale((c.mirror ? -1 : 1) * (f.sqx || 1), f.sqy || 1);
   fx.translate(-BX, -BY);
-  if (m === 'moyu') drawGlasses(fx, e); else drawBadge(fx, e);
+  if (m === 'moyu') { if (c.a.eyeSide && c.a.eyeSide[cell]) drawGlassesSide(fx, c.a.eyeSide[cell], e); else drawGlasses(fx, e); } else drawBadge(fx, e);
   fx.restore();
 }
 function drawCover() {   // 看到奶猪＆奶桃亲热：两只手捂眼，右手留一条指缝
@@ -1142,6 +1282,14 @@ function drawGlasses(c, e) {
     outline(c, 1.6);
   }
   c.beginPath(); c.moveTo(-d / 2 - r * 1.1, -r * 0.2); c.lineTo(-d / 2 - r * 1.1 - 5, -r * 0.55); c.moveTo(d / 2 + r * 1.1, -r * 0.2); c.lineTo(d / 2 + r * 1.1 + 5, -r * 0.55); c.stroke();
+  c.restore();
+}
+function drawGlassesSide(c, v, e) {   // 侧身（walk）：一片镜片盖住看得见的那只眼，镜腿往后脑勺拉
+  const [x, y] = v; const d = Math.hypot(e[2] - e[0], e[3] - e[1]), r = Math.max(7, Math.min(13, d * 0.33));
+  c.save(); c.translate(x, y); outline(c, 1.6);
+  c.beginPath(); c.moveTo(-r * 1.0, -r * 0.2); c.lineTo(-r * 1.0 - d * 0.55, -r * 0.45); c.stroke();
+  c.fillStyle = 'rgba(18,18,24,0.94)'; c.beginPath(); c.ellipse(r * 0.15, 0, r * 1.05, r * 0.86, 0, 0, Math.PI * 2); c.fill(); c.stroke();
+  c.strokeStyle = 'rgba(255,255,255,.6)'; c.lineWidth = 1.3; c.beginPath(); c.arc(-r * 0.1, -r * 0.2, r * 0.5, Math.PI * 1.1, Math.PI * 1.45); c.stroke();
   c.restore();
 }
 function drawBadge(c, e) {
@@ -1266,12 +1414,13 @@ function drawMoon(c, x, y, t) {
 let dirty = true, lastKey = '', lastPose = null;
 function draw(now) {
   const c = frozen || current;
-  if (!c || !c.a || !sheets[c.sprite]) return;
+  if (!c || !c.a) return;
+  if (hdOnly ? !sheets2[c.sprite] : !sheets[c.sprite]) { if (hdOnly) ensureHi(c.sprite); return; }   // 还在解码：保留上一帧画面
   const a = c.a;
   const cell = a.seq[Math.max(0, Math.min(a.seq.length - 1, c.frame))];
   const f = c.fx ? c.fx(c.t || 0) : {};
   const fading = now < fadeUntil;
-  const hi = wantHi() ? sheets2[c.sprite] : null;
+  const hi = hdOnly ? sheets2[c.sprite] : (wantHi() ? sheets2[c.sprite] : null);
   lastPose = { c, cell, f };
   const key = `${c.sprite}|${cell}|${c.mirror}|${f.rot || 0}|${f.sqx || 1}|${f.sqy || 1}|${f.dx || 0}|${f.dy || 0}|${k}|${hi ? 2 : 1}`;
   if (!dirty && !fading && key === lastKey) return;
@@ -1313,7 +1462,7 @@ function frame(now) {
   present();
   placeBubble();
   updateChip(now);
-  if (sleeping && bubble.hidden && !frozen && Math.random() < dt * (resting ? 0.08 : 0.25)) say(resting && Math.random() < 0.35 ? (line('sleep') || 'Zzz…') : 'Zzz…', 2200, { sleep: true });
+  if (sleeping && bubble.hidden && !frozen && !edgeState && Math.random() < dt * (resting ? 0.035 : 0.25)) say(resting ? (line('sleep') || '……呼——噗。') : 'Zzz…', 2200, { sleep: true });
   if (now - lastSlow > 1000 && booted) {
     lastSlow = now;
     checkMode();
@@ -1383,10 +1532,10 @@ api.onShot(async (cmd) => {
   if (init.lines && Array.isArray(init.lines.lines)) lines = init.lines;
   applySettings(init.settings);
   win.x = init.bounds.x; win.y = init.bounds.y; resize(true); watchDpr();
-  if (init.hdPetBase) sheetPrefix = init.hdPetBase;
+  if (init.hdPetBase) { sheetPrefix = init.hdPetBase; hdOnly = init.hdOnly !== false; }
   const tL = performance.now();
   await loadSheets();
-  console.log('sprites ready', Math.round(performance.now() - tL) + 'ms', M.derive1x ? 'derived 1x' : '1x files', sheetPrefix !== 'sprites/' ? 'HD pack' : 'bundled');
+  console.log('sprites ready', Math.round(performance.now() - tL) + 'ms', hdOnly ? 'HD only (no 1x)' : (M.derive1x ? 'derived 1x' : '1x files'), sheetPrefix !== 'sprites/' ? 'HD pack' : 'bundled');
   wa = await api.workArea();
   if (!SHOT) { win.y = groundY(); moveWin(); }
   booted = true;
@@ -1416,6 +1565,8 @@ api.onShot(async (cmd) => {
     weaponSeq: (init.weaponSeq || '').split(',').filter(Boolean), duoSeq: (init.duoSeq || '').split(',').filter(Boolean),
     frogCover: (ms) => { coverFrom = performance.now(); coverUntil = coverFrom + ms; dirty = true; },
   });
+  api.onEdge && api.onEdge(onEdge);
+  if (init.edge) onEdge({ ...init.edge, enter: true, restore: true });
   api.onVisit && api.onVisit(async (a) => {
     if (eatMode || drag || visits.visiting) { say('……客人还没走。', 1600, { force: true }); return; }
     poke(); const go = async () => {
@@ -1423,7 +1574,7 @@ api.onShot(async (cmd) => {
       say(pick(['谁来了？', '……我去开门。', '来客人了。']), 1400, { force: true });
       if (!(await visits.begin(kind, { menu: true, intimate: !!a.intimate, weapons: !!a.weapons }))) say('……他们今天没空。', 1800, { force: true });
     };
-    resting ? wakeUp(go) : go();
+    resting ? wakeUp(go, { startle: true }) : go();
   });
   if (init.visitTest) setTimeout(() => {   // 调试：couple+ = 强制亲密版；sigma+ = 武器日；sigma! = 报仇
     const t = init.visitTest, kind = t.replace(/[+!]$/, ''), o = { test: true };
@@ -1435,6 +1586,9 @@ api.onShot(async (cmd) => {
     solid = false; api.setIgnore(true); dirty = true;
   });
   window.__naiwaTest = {
+    edge() { return edgeState ? { ...edgeState, flip: flipY() } : null; },
+    hitFlipped(x, y) { return hitAt(x, y); },
+    mem() { return { hdOnly, n1: Object.keys(sheets).length, n2: Object.keys(sheets2).length, bytes2: Object.keys(sheets2).reduce((t, n) => t + hiBytes(n), 0) }; },
     hitCenter() { const l = lastHead; const x = sx(l.x), y = sy(l.y + 120); return { x, y, part: hitAt(x, y), spriteA: ctx.getImageData(Math.floor(x * dpr), Math.floor(y * dpr), 1, 1).data[3], viewA: vctx.getImageData(Math.floor(x * dpr), Math.floor(y * dpr), 1, 1).data[3], alpha: viewAlpha }; },
     fakeDrag() { const h = this.hitCenter(); const mk = (t, dx) => new MouseEvent(t, { clientX: h.x + dx, clientY: h.y, screenX: 500 + dx, screenY: 500, button: 0, bubbles: true });
       window.dispatchEvent(mk('mousedown', 0)); window.dispatchEvent(mk('mousemove', 30)); const began = !!drag; window.dispatchEvent(mk('mouseup', 30)); return began; },
@@ -1446,7 +1600,7 @@ api.onShot(async (cmd) => {
     bellyInfo = { count: b.count || 0, bytes: b.bytes || 0 }; bellyLevel = b.level || 0; dirty = true;
     if (booted && !eatMode && bellyLevel < prev && prev >= 2 && idleish()) play('tiltSmile', { say: line('belly:down') || '肚子轻了。' });
   });
-  api.onSpit && api.onSpit(() => { if (eatMode || drag) return; poke(); const go = () => play('shock', { say: lineWith('belly:spit') || '呕——。' }); resting ? wakeUp(go) : go(); });
+  api.onSpit && api.onSpit(() => { if (eatMode || drag) return; poke(); const go = () => play('shock', { say: lineWith('belly:spit') || '呕——。' }); resting ? wakeUp(go, { startle: true }) : go(); });
   if (init.dropTest) setTimeout(() => dropFlow(init.dropTest.split('|'), { x: win.width * 0.5, y: win.height * 0.3 }), 4000);
   api.onPlay((a) => { if (eatMode || drag) return; poke(); play(a.name, a.say ? { say: a.say } : {}); });
   api.onClock && api.onClock((c) => { clockOffset = c.offset || 0; checkMode(); });

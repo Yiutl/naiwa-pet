@@ -104,6 +104,14 @@
     ctx.restore();
     for (let i = 0; i < 5; i++) { const sg = i % 2 ? 1 : -1, d = (0.3 + 0.2 * i) * e; puff(x + sg * (30 + 120 * d) * k, y - (6 + 26 * e * (1 - i * 0.1)) * k, (8 + 10 * e) * k, 0.9 - u, '#E8DFC8'); }
   }
+  function poof(x, y, u) {             // 1.7.0 被子收尾：一团白烟罩住换人
+    const e = 1 - Math.pow(1 - u, 2);
+    for (let i = 0; i < 9; i++) {
+      const an = i / 9 * Math.PI * 2 + 0.4, r = (30 + 46 * e) * k;
+      puff(x + Math.cos(an) * r * 1.25, y + Math.sin(an) * r * 0.75, (26 + 22 * e - 14 * u * u) * k, (1 - u) * 1.15, '#FFF8EC');
+    }
+    puff(x, y, (40 + 30 * e) * k, (1 - u) * 1.1, '#FFFDF6');
+  }
   function boom(x, y, u, size) {       // 卡通爆炸：白芯 + 黄橙爆团 + 黑色放射线 + 往上飘的灰烟
     const e = 1 - Math.pow(1 - u, 2.4), R = (26 + 62 * e) * k * size;
     ctx.save(); ctx.translate(x, y);
@@ -163,17 +171,28 @@
     return FOOT() + (Math.min(a.top, c.sprites.actions.idle.top) - BY) * k;
   }
 
-  function placeBubble(g) {
-    if (!g.bubs) return;
-    for (const b of g.bubs.values()) placeOne(g, b);
-  }
-  function placeOne(g, b) {
-    const el = b.el, bw = el.offsetWidth, bh = el.offsetHeight;
-    const hx = lx(g.x) + (b.dx || 0) * k * g.face;
-    const x = Math.max(4, Math.min(rect.width - bw - 4, hx - bw / 2));
-    const y = Math.max(4, headY(g) - bh - 12 * k);
-    el.style.translate = `${Math.round(x)}px ${Math.round(y)}px`;
-    el.style.setProperty('--tail', Math.round(Math.max(14, Math.min(bw - 14, hx - x))) + 'px');
+  // 1.7.0：所有客人的气泡一起排版，互相避让，也避开奶蛙自己的气泡（frogBub，另一个窗口传来的屏幕坐标）
+  let frogBub = null;
+  const Lay = window.NaiwaBubbleLayout;
+  function layoutBubbles() {
+    const items = [];
+    for (const g of guests.values()) {
+      if (!g.bubs) continue;
+      for (const b of g.bubs.values()) {
+        const el = b.el, bw = el.offsetWidth, bh = el.offsetHeight;
+        const hx = lx(g.x) + (b.dx || 0) * k * g.face;
+        items.push({ b, w: bw, h: bh, hx, x: hx - bw / 2, y: headY(g) - bh - 12 * k, born: b.born || 0 });
+      }
+    }
+    if (!items.length) return;
+    const fixed = frogBub ? [{ x: frogBub.x - rect.x, y: frogBub.y - rect.y, w: frogBub.w, h: frogBub.h }] : [];
+    Lay.layout(items, fixed, { width: rect.width, height: rect.height, gap: 6 * k, pad: 4 });
+    for (const it of items) {
+      const el = it.b.el;
+      el.style.translate = `${Math.round(it.x)}px ${Math.round(it.y)}px`;
+      el.style.setProperty('--tail', Math.round(Math.max(14, Math.min(it.w - 14, it.hx - it.x))) + 'px');
+      el.classList.toggle('lifted', !!it.moved);
+    }
   }
 
   let last = now(), idleClear = true;
@@ -193,7 +212,7 @@
       if (g.bubs) for (const [sl, b] of g.bubs) if (b.until && t > b.until) { b.el.remove(); g.bubs.delete(sl); }
     }
     fxs = fxs.filter((f) => t - f.t0 < f.dur + (f.delay || 0));
-    const draw = guests.size > 0 || fxs.length > 0;
+    const draw = guests.size > 0 || fxs.length > 0 || ghosts.size > 0;
     if (draw || !idleClear) {
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, rect.width, rect.height);
@@ -201,9 +220,16 @@
       const list = [...guests.values()].sort((a, b) => (a.z || 0) - (b.z || 0));
       for (const g of list) {
         if (g.prev) { const u = (t - g.prev.at) / FADE; if (u >= 1) g.prev = null; else drawSprite(g, g.prev.clip, g.prev.t, 1); }   // 旧动作保持不透明，新动作淡入盖上去（不会出现半透明的“露底”）
-        drawSprite(g, g.clip, g.t, g.prev ? Math.min(1, (t - g.prev.at) / FADE) : 1);
-        placeBubble(g);
+        const fa = g.fadeIn ? Math.min(1, (t - g.fadeIn.t0) / g.fadeIn.dur) : 1;
+        if (g.fadeIn && fa >= 1) g.fadeIn = null;
+        drawSprite(g, g.clip, g.t, (g.prev ? Math.min(1, (t - g.prev.at) / FADE) : 1) * fa);
       }
+      for (const g of [...ghosts]) {   // 淡出中的已移除客人（被子收尾）
+        const u = (t - g.fadeOut.t0) / g.fadeOut.dur;
+        if (u >= 1) { ghosts.delete(g); continue; }
+        drawSprite(g, g.clip, g.t, 1 - u);
+      }
+      layoutBubbles();
       for (const f of fxs) drawFx(f, t);
     }
     requestAnimationFrame(frame);
@@ -241,6 +267,7 @@
       }
     } else if (f.kind === 'burst') burst(lx(f.x), f.y - rect.y, Math.min(1, u), 1);
     else if (f.kind === 'shock') shock(lx(f.x), f.y - rect.y, Math.min(1, u));
+    else if (f.kind === 'poof') poof(lx(f.x), f.y - rect.y, Math.min(1, u));
     else if (f.kind === 'boom') boom(lx(f.x), f.y - rect.y, Math.min(1, u), f.size || 1);
     else if (f.kind === 'smoke') smoke(lx(f.x), f.y - rect.y, Math.min(1, u), f.dir || 1);
     else if (f.kind === 'proj') proj(f, Math.min(1, u));
@@ -252,8 +279,10 @@
     const slot = o.slot || 'c', old = g.bubs.get(slot); if (old) old.el.remove();
     const el = document.createElement('div'); el.className = 'b'; el.textContent = text;
     const c = chars[g.cid]; el.style.setProperty('--ink', o.ink || c.ink || '#3A3418'); el.style.setProperty('--paper', o.paper || c.paper || '#FFF8E2');
-    bubblesEl.appendChild(el); g.bubs.set(slot, { el, until: ms > 0 ? now() + ms / 1000 : 0, dx: o.dx || 0 });
+    bubblesEl.appendChild(el); g.bubs.set(slot, { el, until: ms > 0 ? now() + ms / 1000 : 0, dx: o.dx || 0, born: ++bornSeq });
   }
+  let bornSeq = 0;
+  const ghosts = new Set();
   function hushAll(g) { if (g.bubs) { for (const b of g.bubs.values()) b.el.remove(); g.bubs.clear(); } }
 
   const OPS = {
@@ -261,6 +290,7 @@
     rect: (c) => { rect = c.rect; },
     spawn: (c) => {
       const g = { gid: c.gid, cid: c.cid, x: c.x, face: c.face || 1, clip: null, t: 0, rate: 1, loop: true, z: c.z || 0 };
+      if (c.fadeIn) g.fadeIn = { t0: now(), dur: c.fadeIn };
       guests.set(c.gid, g); setClip(g, c.clip || 'idle');
     },
     play: (c) => { const g = guests.get(c.gid); if (!g) return; if (c.face) g.face = c.face; setClip(g, c.clip, c); },
@@ -287,8 +317,9 @@
       if (c.kind === 'ghost') { f.hold = c.hold == null ? 0.26 : c.hold; f.fly = c.fly || 0.94; f.dur = f.hold + f.fly; }
       fxs.push(f);
     },
-    remove: (c) => { const g = guests.get(c.gid); if (!g) return; hushAll(g); guests.delete(c.gid); },
-    clear: () => { for (const g of guests.values()) hushAll(g); guests.clear(); fxs = []; },
+    remove: (c) => { const g = guests.get(c.gid); if (!g) return; hushAll(g); guests.delete(c.gid); if (c.fade) { g.fadeOut = { t0: now(), dur: c.fade }; g.frozen = true; ghosts.add(g); } },
+    clear: () => { for (const g of guests.values()) hushAll(g); guests.clear(); ghosts.clear(); fxs = []; frogBub = null; },
+    frogBub: (c) => { frogBub = c.r || null; },
   };
   api.onInit((d) => {
     chars = {}; for (const c of d.chars) chars[c.id] = c;
