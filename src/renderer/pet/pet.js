@@ -269,22 +269,32 @@ function randomGroundX() {
 }
 
 // tx 可以是数字，也可以是函数（吃文件时目标会在走路途中被更新成真实图标位置）
+// 1.7.0 锁脚：walk 片段里踩地的脚每帧往后滑 stride 像素（art/walk17.py 量的），窗口就在换帧的那一刻往前挪同样的距离，
+// 脚粘在地上不打滑；踩地脚的脚底高度（plant）也逐帧对齐到基线，不再一沉一浮。速度只决定播放速率。
+const WALK = M.actions.walk || {};
+const STRIDE = WALK.stride || 14.5;
 function walkTo(tx, opts = {}) {
-  const speed = (opts.speed || 70) * k;
+  const want = (opts.speed || 112);                      // 舞台像素 / 秒（k 前）
+  const rate = Math.max(0.55, Math.min(2.2, want / (STRIDE * FPS)));
   const goal = () => (typeof tx === 'function' ? tx() : { x: tx, y: opts.y });
   let dir = goal().x > win.x ? 1 : -1;
+  let lastFrame = 0;
   start({
-    name: 'walk', mode: 'loop', mirror: dir < 0, rate: opts.rate || Math.max(1, Math.min(1.8, speed / k / 80)),
+    name: 'walk', mode: 'loop', mirror: dir < 0, rate,
+    fx: () => { const c = current; const cell = c && c.a && c.a.seq[c.frame]; const pl = WALK.plant && WALK.plant[cell]; return pl ? { dy: Math.max(-3, Math.min(3, BY - pl)) } : {}; },
     update: (dt) => {
       const g = goal();
       const nd = g.x > win.x ? 1 : -1;
       if (nd !== dir && Math.abs(g.x - win.x) > 2) { dir = nd; current.mirror = dir < 0; }
-      win.x += dir * speed * dt;
-      if (g.y != null) win.y += Math.max(-speed * dt, Math.min(speed * dt, g.y - win.y));
+      const f = current.frame, adv = (f - lastFrame + WALK.seq.length) % WALK.seq.length; lastFrame = f;
+      if (adv) win.x += dir * STRIDE * k * adv;
+      const v = STRIDE * FPS * rate * k;
+      if (g.y != null) win.y += Math.max(-v * dt, Math.min(v * dt, g.y - win.y));
       const yOk = g.y == null || Math.abs(g.y - win.y) < 1;
-      if (((dir > 0 && win.x >= g.x) || (dir < 0 && win.x <= g.x)) && yOk) { win.x = g.x; if (g.y != null) win.y = g.y; moveWin(); return true; }
-      if ((dir > 0 && win.x >= g.x) || (dir < 0 && win.x <= g.x)) win.x = g.x;
-      moveWin();
+      const past = (dir > 0 && win.x >= g.x) || (dir < 0 && win.x <= g.x);
+      if (past && yOk) { win.x = g.x; if (g.y != null) win.y = g.y; moveWin(); return true; }
+      if (past) win.x = g.x;
+      if (adv || g.y != null) moveWin();
     },
     onEnd: opts.onEnd || (() => idle()),
   });

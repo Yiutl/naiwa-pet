@@ -17,11 +17,7 @@ function detectEdge(win, wa, k, cursor) {
     right: wa.x + wa.width - (r.x + r.w),
     top: r.y - wa.y,
   };
-  if (cursor) {
-    if (cursor.x <= wa.x + 3) d.left = Math.min(d.left, 0);
-    if (cursor.x >= wa.x + wa.width - 4) d.right = Math.min(d.right, 0);
-    if (cursor.y <= wa.y + 3) d.top = Math.min(d.top, 0);
-  }
+  void cursor;   // 拖拽时窗口被夹在工作区里，身体贴到边就够了；不看光标（光标停在屏幕角落时会误判）
   let best = null;
   for (const s of SIDES) if (d[s] <= th && (best === null || d[s] < d[best])) best = s;
   return best;

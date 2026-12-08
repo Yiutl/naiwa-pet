@@ -56,7 +56,7 @@ function loadLines() {
 }
 let dropHot = false, lastIgnore = true;
 let cursorTimer = null, dragTimer = null, dragOffset = null;
-let edge = null, edgeAnim = null, posSaveT = null;   // 1.7.0 贴边隐藏状态 / 位置记忆
+let edge = null, edgeAnim = null, posSaveT = null, fakeCursor = null;   // fakeCursor：只给 NAIWA_EDGETEST 用   // 1.7.0 贴边隐藏状态 / 位置记忆
 let freeMove = false;            // 吃文件时允许从屏幕外走进来
 let petReady = false;
 const eatQueue = [];
@@ -226,7 +226,7 @@ function startCursorTicker(ms) {
   clearInterval(cursorTimer);
   cursorTimer = setInterval(() => {
     if (!pet || pet.isDestroyed() || !pet.isVisible()) return;
-    const c = screen.getCursorScreenPoint();
+    const c = fakeCursor || screen.getCursorScreenPoint();
     const b = pet.getBounds();
     pet.webContents.send('cursor', { cx: c.x, cy: c.y, wx: b.x, wy: b.y });
     if (guests && guests.alive) guests.sync();
@@ -578,13 +578,13 @@ function setupIpc() {
   ipcMain.on('pet:dragStart', () => {
     if (!pet) return;
     if (edge) edgeExit('drag');   // 拖走 = 取消贴边（松手时如果还贴着边会重新贴上）
-    const c = screen.getCursorScreenPoint(); const b = pet.getBounds();
+    const c = fakeCursor || screen.getCursorScreenPoint(); const b = pet.getBounds();
     dragOffset = { cx: c.x, cy: c.y, bx: b.x, by: b.y };
     let lastSf = screen.getDisplayMatching(b).scaleFactor;
     clearInterval(dragTimer);
     dragTimer = setInterval(() => {
       if (!pet || pet.isDestroyed()) return;
-      const c2 = screen.getCursorScreenPoint();
+      const c2 = fakeCursor || screen.getCursorScreenPoint();
       const nb = placePet(dragOffset.bx + (c2.x - dragOffset.cx), dragOffset.by + (c2.y - dragOffset.cy));
       if (!nb) return;
       const d = screen.getDisplayMatching(nb);
@@ -689,7 +689,7 @@ app.whenReady().then(async () => {
     setTimeout(tick, 5000);
   }
   if (process.env.NAIWA_OPACITYTEST) require('./opacitytest').run({ getPet: () => pet, updateSettings, settings, getDragTimer: () => dragTimer });
-  if (process.env.NAIWA_EDGETEST) require('./edgetest').run({ getPet: () => pet, screen, getEdge: () => edge, settings, store, edgeEnter, edgeExit, Edge, sendPet });
+  if (process.env.NAIWA_EDGETEST) require('./edgetest').run({ getPet: () => pet, screen, getEdge: () => edge, settings, store, Edge, kNow, setFakeCursor: (c) => { fakeCursor = c; } });
   if (process.env.NAIWA_DRAGTEST) require('./dragtest').run({ getPet: () => pet, placePet, petSize, settlePet, screen });
 });
 
