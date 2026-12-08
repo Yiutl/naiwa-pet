@@ -46,3 +46,6 @@ art/guests/**
 
 # Screenshot work folder (selected previews live in docs/preview/)
 screenshots-out/
+
+# 1.7 工作中间文件（锚点可视化、录屏帧、拼图）
+progress17/

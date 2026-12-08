@@ -689,6 +689,7 @@ app.whenReady().then(async () => {
     setTimeout(tick, 5000);
   }
   if (process.env.NAIWA_OPACITYTEST) require('./opacitytest').run({ getPet: () => pet, updateSettings, settings, getDragTimer: () => dragTimer });
+  if (process.env.NAIWA_DEMO17) require('./demo17').run({ getPet: () => pet, sendPet });
   if (process.env.NAIWA_EDGETEST) require('./edgetest').run({ getPet: () => pet, screen, getEdge: () => edge, settings, store, Edge, kNow, setFakeCursor: (c) => { fakeCursor = c; } });
   if (process.env.NAIWA_DRAGTEST) require('./dragtest').run({ getPet: () => pet, placePet, petSize, settlePet, screen });
 });

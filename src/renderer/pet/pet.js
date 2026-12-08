@@ -407,7 +407,7 @@ function goRest() {
 // 1.7.0 睡觉：定格在 sleepLoop 第 0 格（= sleepIn 最后一帧，腿不再乱动），只做呼吸起伏；嘴边吹鼻涕泡打呼噜（drawSnore）。
 // 不再有“翻身”时的窗口挪动。
 const SLEEP_CELL = 0;
-const SNORE = { x: 86, y: 252, period: 3.6 };          // sleepLoop 第 0 格嘴边（舞台坐标，手工标注）；一呼一吸的周期（秒）
+const SNORE = { x: 58, y: 247, period: 3.6 };          // sleepLoop 第 0 格嘴边（舞台坐标，手工标注）；一呼一吸的周期（秒）
 let snoreT0 = 0;
 function breath(t) { return Math.sin((t / SNORE.period) * Math.PI * 2 - Math.PI / 2) * 0.5 + 0.5; }   // 0 → 1 → 0（呼气时 1）
 function restLoop() {
