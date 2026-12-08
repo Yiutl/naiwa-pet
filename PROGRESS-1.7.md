@@ -22,7 +22,9 @@
 - [x] M8 测试 + 透明度回归 + xvfb 验证
   - `npm test` 99/99；`tools/opacity-test.sh` bad=0；`tools/edge-test.sh` bad=0。
   - xvfb 录屏检查：睡觉 → 惊醒 → 大笑 → 走路 → 真拖到左边 → 探头 → 缩回；西格玛大锤 / 秀肌肉、奶猪奶桃被子收尾和气泡避让。
-- [ ] M9 打包 + 高清包 + GIF + 文档 + Release
+- [x] M9 打包 + 高清包 + GIF + 文档 + Release
+  - 安装包 `NaiwaPet-Setup-1.7.0-x64.exe` 99,028,179 字节（<100MB），高清包 `NaiwaPet-HD-Sprites-1.7.0.zip` 43,918,053 字节；预览 `docs/preview/preview-v1.7.gif`。
+  - CHANGELOG / README（下载链接指向 GitHub Release）/ ROADMAP（1.7 + 1.7.1 合并为 1.7.0，标记完成）已更新。
 
 ## 需要在真 Windows 上确认
 - 窗口能部分移出屏幕（贴边隐藏靠这个），多显示器 / 任务栏在左右上时的位置。
