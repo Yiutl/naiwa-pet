@@ -17,7 +17,7 @@ test('A1 眼睛锚点：每个动作的每一格都有 eyes（laugh / walk / sle
       assert.ok(e[1] > -160 && e[1] < 340 && e[0] > -10 && e[2] < 370, `${n}[${i}] 在舞台里`);
     });
     assert.strictEqual(a.eyesSrc.length, a.cells, n + ' eyesSrc');
-    assert.match(a.eyesSrc, /^[dts]+$/);
+    assert.match(a.eyesSrc, ['pushup', 'dash', 'dashRun'].includes(n) ? /^[dtsh]+$/ : /^[dts]+$/);   // 2.1：h = 跟踪丢了沿用上一格（只在侧身趴 / 跑的新动作里）
   }
   for (const n of ['laugh', 'walk', 'sleepLoop', 'nap', 'point', 'pat', 'umbFloat']) assert.ok(M.actions[n].eyes.every(Boolean), n);
 });

@@ -10,6 +10,14 @@ const IDLE = ['pet', '2x', 'idle.webp'];
 const CHAR_JSON = (id) => ['characters', id, 'sprites', 'sprites.json'];
 
 function exists(p) { try { return fs.existsSync(p); } catch (_) { return false; } }
+const BUNDLED_PET = path.join(__dirname, '..', 'renderer', 'pet', 'sprites');
+/** 高清包里缺的宠物精灵 → 安装包自带的同名文件（只限 pet/2x/*.webp） */
+function bundledFallback(rel) {
+  const m = /^pet\/(2x\/[A-Za-z0-9_]+\.webp)$/.exec(String(rel || ''));
+  if (!m) return null;
+  const f = path.join(BUNDLED_PET, m[1]);
+  return exists(f) ? f : null;
+}
 
 function looksLikePack(root) {
   if (!root) return false;
@@ -145,7 +153,12 @@ function activate(app, protocol, net) {
       if (file !== rootResolved && !file.startsWith(rootResolved + path.sep)) {
         return new Response('forbidden', { status: 403 });
       }
-      if (!exists(file) || fs.statSync(file).isDirectory()) return new Response('not found', { status: 404 });
+      if (!exists(file) || fs.statSync(file).isDirectory()) {
+        // 2.1：旧高清包里没有新动作（俯卧撑 / 冲刺…）→ 这一张用安装包自带的压缩版顶上，不会空白
+        const fb = bundledFallback(rel);
+        if (fb) return net.fetch(pathToFileURL(fb).href);
+        return new Response('not found', { status: 404 });
+      }
       return net.fetch(pathToFileURL(file).href);
     } catch (e) {
       return new Response(String(e && e.message), { status: 500 });
@@ -178,6 +191,6 @@ function _resetForTest() { hdRoot = null; }
 function _setRootForTest(r) { hdRoot = r; }
 
 module.exports = {
-  activate, status, charSpriteDir, findHdRoot, findHdZips, looksLikePack, unwrap, maybeInstall,
+  activate, status, charSpriteDir, bundledFallback, findHdRoot, findHdZips, looksLikePack, unwrap, maybeInstall,
   _resetForTest, _setRootForTest,
 };

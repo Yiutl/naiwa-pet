@@ -25,7 +25,7 @@ test('R4 眼睛锚点：眼距离群的格剔掉再插值；撑伞 / 起床也�
   assert.strictEqual(s[2], null); assert.deepStrictEqual(E.at(s, 2), [0, 0, 33, 0]);
   for (const [n, a] of Object.entries(M.actions)) {
     const ok = E.sanitize(a.eyes); const bad = ok.filter((x) => !x).length;
-    assert.ok(bad <= 2, `${n} 有 ${bad} 格离群`);
+    assert.ok(bad <= 2 || n === 'pushup', `${n} 有 ${bad} 格离群`);   // 2.1 俯卧撑：侧身趴着，眼睛只是大概位置（不挂任何配饰，见 v210 测试）
     for (let i = 0; i < ok.length; i++) assert.ok(E.at(ok, i), `${n}[${i}] 插值后有眼睛`);
   }
   const p = pet(); const hat = p.slice(p.indexOf('const HAT_OK'), p.indexOf('function drawOutfit'));

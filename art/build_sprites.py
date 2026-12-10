@@ -2,6 +2,7 @@
 # 源：frames2/<动作>/key_*.png（extract2x.py：Real-ESRGAN 放大后重新抠像，1440×1440 = 原 720p 坐标 ×2）
 # 输出：sprites/<动作>.webp（1x，站立身高 256）+ sprites/2x/<动作>.webp（2x，站立身高 512），manifest 坐标一律用 1x 舞台单位
 from pathlib import Path as _Path
+from despill21 import despill
 REPO = _Path(__file__).resolve().parents[1]
 import json, glob, os, math, sys
 import numpy as np
@@ -109,6 +110,12 @@ CFG = {
   'sleepIn':  dict(seq=all_, cam=CAM),
   'sleepLoop': dict(seq=loopdrop, loop=True, cam=CAM),
   'wake':     dict(seq=all_, cam=CAM),
+  # 2.1：运动提醒 / 下班冲刺（新生成的视频；h0=按待机身高 317@720 定比例，引体向上第一帧里有单杠不能拿来量）
+  'pushup':  dict(seq=all_, despill=True, h0=317),
+  'pullup':  dict(seq=all_, despill=True, h0=317),
+  'bend':    dict(seq=all_, despill=True, h0=317),
+  'dash':    dict(seq=lambda fs: list(range(0, 23)), despill=True, h0=317),
+  'dashRun': dict(seq=lambda fs: list(range(23, 35)), loop=True, despill=True, h0=317, src='dash'),
 }
 only = set(sys.argv[1:])
 mpath = f'{OUT}/manifest.json'
@@ -123,7 +130,8 @@ def cam_of(name):
 
 for name, c in CFG.items():
     if only and name not in only: continue
-    fs = frames(name); ims = [Image.open(f) for f in fs]
+    fs = frames(c.get('src', name)); ims = [Image.open(f) for f in fs]
+    if c.get('despill'): ims = [despill(im) for im in ims]
     size = ims[0].size[0]
     if c.get('cam'):
         if cam is None: cam = cam_of(c['cam'])
@@ -132,6 +140,7 @@ for name, c in CFG.items():
         b0 = bbox(ims[0]); cx0 = feet_cx(ims[0], b0); bot0 = b0[3]
     h0 = b0[3] - b0[1]
     s0 = STAND2 / h0 if name != 'dangle' else STAND2 / 317 * (720 / size)
+    if c.get('h0'): s0 = STAND2 / (c['h0'] * size / 720)
     zs = [1.0] * len(ims)
     if c.get('zoom') == 'bottom':
         zs = smooth([1 + max(0, bbox(im)[3] - bot0) / (bot0 - 570 * size / 720) for im in ims])
@@ -183,7 +192,7 @@ for name, c in CFG.items():
         # 1x：预乘 alpha 后缩一半，避免透明边缘发黑
         sheet1.paste(cell.convert('RGBa').resize((fw, fh), Image.LANCZOS).convert('RGBA'), ((kk % cols) * fw, (kk // cols) * fh))
     sheet1.save(f'{OUT}/{name}.webp', 'WEBP', quality=88, method=6, alpha_quality=92)
-    sheet2.save(f'{OUT}/2x/{name}.webp', 'WEBP', quality=85, method=6, alpha_quality=90)
+    sheet2.save(f'{OUT}/2x/{name}.webp', 'WEBP', quality=int(os.environ.get('Q2', 85)), method=6, alpha_quality=90)
     oy = ub[1] // 2 - TOPM
     a = dict(file=f'{name}.webp', file2=f'2x/{name}.webp', fw=fw, fh=fh, ox=ub[0] // 2, oy=oy, cols=cols, cells=len(used),
              seq=[idx[i] for i in seq], loop=bool(c.get('loop')))

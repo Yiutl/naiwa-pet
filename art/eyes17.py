@@ -16,6 +16,7 @@ M = json.load(open(SP / 'manifest.json'))
 SEED = {   # 整段没检测到眼睛的动作：(种子动作, 种子格) —— 片段首帧和种子是同一姿势
   'laugh': ('idle', 0), 'nap': ('idle', 0), 'point': ('idle', 0), 'pat': ('idle', 0),
   'umbFloat': ('dangle', 0), 'sleepLoop': ('sleepIn', -1), 'umbLand': ('umbFloat', 0), 'wake': ('sleepLoop', 0),
+  'pushup': ('idle', 0), 'dash': ('idle', 0), 'dashRun': ('dash', -1),   # 2.1：首帧都是待机姿势；冲刺循环接在冲刺起步最后一格后面
 }
 TAIL = {'umbOpen': ('umbFloat', 0)}   # 片段最后一格 = 另一动作的某一格（同一帧）：伞打开时挡住了头，从后往前推回来
 _stage = {}
@@ -132,10 +133,13 @@ def solve(n, done):
         for q in range(i, j):
             fw, bw = fwd.get(q), bwd.get(q)
             eyes[q] = blend(fw, bw, (q - L) / (Rr - L)) if fw and bw else (fw or bw); src[q] = 't'
+            if not eyes[q] and n in HOLD:   # 2.1：侧身趴下 / 跑出跟踪窗口 → 沿用上一格（这些动作不戴帽子，只要个大概位置）
+                eyes[q] = eyes[q - 1] if q > 0 and eyes[q - 1] else next((eyes[z] for z in range(q, K) if eyes[z]), None) or (done.get('idle') or [[160, 40, 193, 40]])[0]; src[q] = 'h'
         i = j
     done[n] = eyes
     return eyes, ''.join(src)
-PROFILE = {'walk'}   # 侧身动作：只看得到一只眼；“眼睛对”改成以头宽为准、水平、居中在头上，另存可见那只眼（eyeSide）给侧身墨镜用
+HOLD = {'pushup', 'dash', 'dashRun'}
+PROFILE = {'walk', 'pushup', 'dash', 'dashRun'}   # 侧身动作：只看得到一只眼；“眼睛对”改成以头宽为准、水平、居中在头上，另存可见那只眼（eyeSide）给侧身墨镜用
 def profile(n, eyes, a):
     st = stage(n); out, side = [], []
     for i, e in enumerate(eyes):
