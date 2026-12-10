@@ -105,3 +105,148 @@ test('手动会议：本机时间 + 每天 / 工作日 / 每周；设置校验�
   assert.deepEqual(occ.map((o) => new Date(o.start).getDate()), [11, 14, 15, 16, 17], '周五 + 下周一到周四');
   assert.equal(new Date(occ[0].start).getHours(), 14);
 });
+
+// ---------------- F9 剪贴板 ----------------
+const S = require('../src/shared/sense');
+test('剪贴板分类：链接 / 邮箱 / 数字 / 路径 / 代码 / 长文 / 图片；普通短句不反应', () => {
+  const c = (text, image) => S.classify({ text, image });
+  assert.equal(c('https://example.com/a?b=1'), 'url');
+  assert.equal(c('  www.example.co.jp  '), 'url');
+  assert.equal(c('看看这个 https://example.com'), null, '带字的不算纯链接');
+  assert.equal(c('someone@example.com'), 'email');
+  for (const n of ['12345', '3.14', '¥12,800', '1,234,567', '-42', '99%', '6.02e23', '3万']) assert.equal(c(n), 'number', n);
+  assert.equal(c('C:\\Users\\me\\Desktop\\a.txt'), 'path');
+  assert.equal(c('\\\\server\\share\\x'), 'path');
+  assert.equal(c('/usr/local/bin'), 'path');
+  assert.equal(c('function f(a) {\n  return a + 1;\n}'), 'code');
+  assert.equal(c('const x = await fetch(url);\nif (x.ok) {\n  console.log(x);\n}'), 'code');
+  assert.equal(c('def f(x):\n    return x * 2\n\nprint(f(3))'), 'code');
+  assert.equal(c('<div class="a"><span>hi</span></div>'), 'code');
+  assert.equal(c('SELECT * FROM t WHERE id = 1;'), 'code');
+  assert.equal(c('今天天气不错；我们去吃饭吧。'), null, '一行中文带分号不是代码');
+  assert.equal(c('啊'.repeat(400)), 'long');
+  assert.equal(c('', true), 'image');
+  assert.equal(c('  ', false), null);
+  assert.equal(c('好的，收到'), null);
+});
+
+test('剪贴板：第一次只记基准；内容变了才反应；至少隔 1 分钟；同一类 5 分钟内不重复；指纹不含原文', () => {
+  const st = S.clipWatch(), MIN = 60000;
+  const fp = (t) => S.fingerprint(t, '');
+  assert.equal(S.clipFeed(st, fp('https://a.example'), 'url', 0), null, '刚打开时剪贴板里的东西不算');
+  assert.equal(S.clipFeed(st, fp('https://a.example'), 'url', 5000), null, '没变');
+  assert.equal(S.clipFeed(st, fp('12345'), 'number', 10000), 'number');
+  assert.equal(S.clipFeed(st, fp('https://b.example'), 'url', 20000), null, '1 分钟内不再说');
+  assert.equal(S.clipFeed(st, fp('https://c.example'), 'url', 80000), 'url');
+  assert.equal(S.clipFeed(st, fp('678'), 'number', 150000), null, '同一类 5 分钟内不重复');
+  assert.equal(S.clipFeed(st, fp('9999'), 'number', 10000 + 5 * MIN + 1), 'number');
+  const secret = 'my-password-is-hunter2';
+  assert.ok(!S.fingerprint(secret).includes('hunter2'));
+  assert.notEqual(S.fingerprint(secret), S.fingerprint(secret + '!'));
+});
+
+test('主进程剪贴板监听：默认关不读剪贴板；打开后只把类型发给奶蛙，不带内容；老板键 / 隐藏时不读', () => {
+  const Sense = require('../src/main/sense');
+  let reads = 0, text = 'https://first.example', quiet = false, sets = { sense: { cpu: false } };
+  const sent = [];
+  const clipboard = { availableFormats: () => ['text/plain'], readText: () => { reads++; return text; } };
+  const mk = () => Sense.create({ settings: () => sets, nowMs: () => now, sendPet: (ch, d) => sent.push([ch, d]), quiet: () => quiet, clipboard });
+  let now = 1e6;
+  const a = mk(); a.start(); a._tickClip; // 默认关：start 不读
+  assert.equal(reads, 0, '默认关');
+  sets = { sense: { clipboard: true, cpu: false } };
+  const b = mk(); b.start();
+  const r0 = reads; assert.ok(r0 >= 1, '打开时先记基准');
+  text = 'function a() {\n  return 1;\n}'; now += 120000; b._tickClip();
+  assert.deepEqual(sent.pop(), ['pet:sense', { kind: 'clip', clip: 'code' }]);
+  assert.ok(!JSON.stringify(sent).includes('return 1'));
+  quiet = true; const r1 = reads; b._tickClip(); assert.equal(reads, r1, '老板键 / 隐藏时不读');
+  sets = { sense: { clipboard: false, cpu: false } }; b.settingsChanged(); a.stop(); b.stop();
+  const src = read('src/main/sense.js');
+  assert.ok(!/console\.log\([^)]*text/.test(src), '不把剪贴板内容写进日志');
+});
+
+// ---------------- F11 CPU / 电量 ----------------
+test('CPU：用 os.cpus 时间差算占用；连续 3 次 ≥85% 才「烫」，20 分钟内不重复；烫过后降到 40% 以下说「凉快了」', () => {
+  const t = (u, i) => ({ times: { user: u, nice: 0, sys: 0, idle: i, irq: 0 } });
+  assert.equal(Math.round(S.cpuUsage([t(0, 0), t(0, 0)], [t(90, 10), t(80, 20)])), 85);
+  assert.equal(S.cpuUsage(null, [t(1, 1)]), null);
+  const st = S.cpuWatch(), MIN = 60000;
+  assert.equal(S.cpuFeed(st, 95, 0), null); assert.equal(S.cpuFeed(st, 95, 5000), null);
+  assert.equal(S.cpuFeed(st, 95, 10000), 'cpuHot');
+  for (let i = 0; i < 6; i++) assert.equal(S.cpuFeed(st, 99, 15000 + i * 5000), null, '20 分钟内不再烫');
+  assert.equal(S.cpuFeed(st, 30, 60000), 'cpuCool');
+  assert.equal(S.cpuFeed(st, 20, 65000), null);
+  for (let i = 0; i < 3; i++) S.cpuFeed(st, 95, 21 * MIN + i * 5000);
+  assert.equal(st.lastHot, 21 * MIN + 10000);
+  const st2 = S.cpuWatch(); S.cpuFeed(st2, 95, 0); S.cpuFeed(st2, 60, 5000); assert.equal(S.cpuFeed(st2, 95, 10000), null, '中间掉下来就重新数');
+  const src = read('src/main/sense.js');
+  assert.ok(src.includes('os.cpus()') && src.includes('S.CPU.SAMPLE_MS'), '主进程 5 秒采一次 os.cpus');
+});
+
+test('电量：台式机（一直充电中 100%）永远不触发；笔记本 拔电 → 低电量 → 快没电 → 插电；插拔抖动 15 秒内只说一次', () => {
+  const desk = S.batteryWatch();
+  for (let i = 0; i < 50; i++) assert.equal(S.batteryFeed(desk, { level: 1, charging: true }, i * 60000), null);
+  const odd = S.batteryWatch();   // 有的台式机报「没在充电、100%」且不变
+  for (let i = 0; i < 20; i++) assert.equal(S.batteryFeed(odd, { level: 1, charging: false }, i * 60000), null);
+  const st = S.batteryWatch(); let now = 0;
+  assert.equal(S.batteryFeed(st, { level: 0.8, charging: true }, now), null);
+  assert.equal(S.batteryFeed(st, { level: 0.8, charging: false }, now += 60000), 'unplug');
+  assert.equal(S.batteryFeed(st, { level: 0.5, charging: false }, now += 60000), null);
+  assert.equal(S.batteryFeed(st, { level: 0.19, charging: false }, now += 60000), 'low');
+  assert.equal(S.batteryFeed(st, { level: 0.15, charging: false }, now += 60000), null, '低电量只说一次');
+  assert.equal(S.batteryFeed(st, { level: 0.09, charging: false }, now += 60000), 'critical');
+  assert.equal(S.batteryFeed(st, { level: 0.09, charging: true }, now += 60000), 'plug');
+  assert.equal(S.batteryFeed(st, { level: 0.09, charging: false }, now += 3000), null, '刚插上就拔（抖动）');
+  assert.equal(S.batteryFeed(st, { level: 0.09, charging: true }, now += 3000), null);
+  const low = S.batteryWatch();
+  assert.equal(S.batteryFeed(low, { level: 0.05, charging: false }, 0), 'critical', '一启动就快没电：直接说');
+  assert.deepEqual(S.cfgOf({}), { cpu: true, battery: true, clipboard: false }, '剪贴板默认关');
+});
+
+// ---------------- F8 接进 T0 ----------------
+test('会议提醒走 T0：到点发 pet:remind（带标题和时间）；老板键 / 人不在 / 来客人时先憋着；贴边只探头；「等会儿」开会前 1 分钟再叫', () => {
+  const Timers = require('../src/main/timers');
+  const MIN = 60000; let now = Date.parse('2026-12-11T00:55:00Z');
+  const start = Date.parse('2026-12-11T01:00:00Z');
+  const occ = [{ key: 'm|' + start, uid: 'm', title: '评审会', start, end: start + 30 * MIN, allDay: false }];
+  const sent = []; let ctx = { hidden: false, stage: false, edge: false, working: true }, idle = 0, boss = false;
+  const t = Timers.create({ settings: () => ({ meetings: { lead: 5 }, reminders: { water: { on: false }, sit: { on: false } } }), nowMs: () => now, sendPet: (ch, d) => sent.push([ch, d]), ctx: () => ctx, idleMs: () => idle, onChange() {}, meetings: { occurrences: () => occ } });
+  t.setRenderer({ busy: false });
+  t.setBoss(true); t.tick(); assert.equal(sent.length, 0, '老板键');
+  t.setBoss(false); idle = 5 * MIN; t.tick(); assert.equal(sent.length, 0, '人不在');
+  idle = 0; ctx = { ...ctx, stage: true }; t.tick(); assert.equal(sent.length, 0, '来客人');
+  ctx = { ...ctx, stage: false, edge: true }; t.tick();
+  assert.equal(sent.length, 1); assert.equal(sent[0][1].action, 'peek');
+  assert.equal(sent[0][1].meeting.title, '评审会');
+  sent.length = 0;
+  const t2 = Timers.create({ settings: () => ({ meetings: { lead: 5 }, reminders: { water: { on: false }, sit: { on: false } } }), nowMs: () => now, sendPet: (ch, d) => sent.push([ch, d]), ctx: () => ({ hidden: false, stage: false, edge: false, working: false }), idleMs: () => 0, onChange() {}, meetings: { occurrences: () => occ } });
+  t2.setRenderer({ busy: false }); t2.tick();
+  const m = sent[0][1];
+  assert.deepEqual(m.kinds, ['meeting']); assert.equal(m.action, 'fire', '下班时间也提醒会议');
+  assert.equal(m.meeting.at, '10:00'); assert.equal(m.meeting.min, 5);
+  now += MIN; t2.tick(); assert.equal(sent.length, 1, '只提一次');
+  t2.ack('meeting', 'snooze', { key: m.meeting.key, start: m.meeting.start });
+  now = start - 1 * MIN; t2.tick(); assert.equal(sent.length, 2, '开会前 1 分钟再叫');
+  const t3 = Timers.create({ settings: () => ({ meetings: { on: false } }), nowMs: () => now, sendPet: (ch, d) => sent.push([ch, d]), ctx: () => ({}), idleMs: () => 0, onChange() {}, meetings: { occurrences: () => occ } });
+  t3.setRenderer({}); const n = sent.length; t3.tick(); assert.equal(sent.length, n, '关掉就不提醒');
+});
+
+test('2.2 接线：台词齐全（会议台词都带标题和时间）、面板有会议 / 系统感知设置、订阅链接不进日志、默认值', () => {
+  const L = JSON.parse(read('src/shared/lines.json')).lines;
+  const trig = ['sense:cpuHot', 'sense:cpuCool', 'sense:unplug', 'sense:low', 'sense:critical', 'sense:plug', 'clip:url', 'clip:code', 'clip:number', 'clip:image', 'clip:long', 'clip:path', 'clip:email', 'remind:meeting', 'remind:meeting:now', 'remind:meeting:peek', 'remind:meeting:later', 'remind:meeting:done'];
+  for (const tr of trig) assert.ok(L.filter((x) => x.on === tr).length >= 2, tr);
+  for (const x of L.filter((y) => ['remind:meeting', 'remind:meeting:now', 'remind:meeting:peek'].includes(y.on))) assert.ok(x.t.includes('{title}') && x.t.includes('{at}'), x.t);
+  const html = read('src/renderer/panel/index.html');
+  for (const id of ['s-meet', 's-meet-lead', 'm-title', 'm-at', 'm-repeat', 'm-add', 'm-ics', 'm-up', 's-cpu', 's-batt', 's-clip']) assert.ok(html.includes(`id="${id}"`), id);
+  const mm = read('src/main/meetings.js');
+  assert.ok(!/console\.(log|warn)\([^)]*(icsUrl|c\.icsUrl|\burl\b|\bu\b)/.test(mm), '不打印订阅链接');
+  const { DEFAULTS } = require('../src/main/store');
+  assert.deepEqual(DEFAULTS.sense, { cpu: true, battery: true, clipboard: false });
+  assert.equal(DEFAULTS.meetings.lead, 5);
+  const Mode = require('../src/shared/mode');
+  assert.equal(Mode.fill('「{title}」{at}，{min}分钟', { title: '周会', at: '10:00', min: 5 }), '「周会」10:00，5分钟');
+  const pet = read('src/renderer/pet/pet.js');
+  assert.ok(pet.includes('function hurry(') && pet.includes("createSense({"));
+  assert.ok(read('src/renderer/pet/index.html').includes('shared/sense.js'));
+});

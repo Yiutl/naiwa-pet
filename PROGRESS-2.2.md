@@ -3,11 +3,11 @@
 不做：改写 Git 历史；2.3 以后的内容。
 
 ## 里程碑
-- [ ] M0 计划 + 进度文件
-- [ ] M1 shared/ics.js：ICS 解析、时区（IANA + Windows 时区名）、RRULE 基础展开、EXDATE / RECURRENCE-ID；shared/meetings.js：到点判断；测试
-- [ ] M2 会议提醒接进 T0（main/timers.js + 勿扰规则）、ICS 订阅拉取（main/meetings.js）、面板「会议」设置、奶蛙「快迟到了」反应
-- [ ] M3 F11：CPU 采样（主进程，便宜）+ 电量（渲染进程 Battery API，事件驱动）→ 出汗扇风 / 没电讨电 / 充电开心；台式机无电池不打扰
-- [ ] M4 F9：剪贴板（默认关）只在本机按类型分（长文 / 链接 / 代码 / 数字 / 图片 / 路径），不存不记不发
+- [x] M0 计划 + 进度文件
+- [x] M1 shared/ics.js：ICS 解析、时区（IANA + Windows 时区名）、RRULE 基础展开、EXDATE / RECURRENCE-ID；shared/meetings.js：到点判断；测试
+- [x] M2 会议提醒接进 T0（main/timers.js + 勿扰规则）、ICS 订阅拉取（main/meetings.js）、面板「会议」设置、奶蛙「快迟到了」反应
+- [x] M3 F11：CPU 采样（主进程，便宜）+ 电量（渲染进程 Battery API，事件驱动）→ 出汗扇风 / 没电讨电 / 充电开心；台式机无电池不打扰
+- [x] M4 F9：剪贴板（默认关）只在本机按类型分（长文 / 链接 / 代码 / 数字 / 图片 / 路径），不存不记不发
 - [ ] M5 F10 坐标题栏：评估 → 结论
 - [ ] M6 测试 + 回归 + xvfb 验证
 - [ ] M7 打包 + 高清包 + GIF + 文档 + Release

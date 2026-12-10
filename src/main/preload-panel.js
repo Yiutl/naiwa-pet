@@ -12,6 +12,9 @@ contextBridge.exposeInMainWorld('naiwa', {
   pomoStart: () => ipcRenderer.send('pomo:start'),   // 2.1
   pomoStop: () => ipcRenderer.send('pomo:stop'),
   onPomo: (cb) => ipcRenderer.on('pomo', (_e, d) => cb(d)),
+  meetings: () => ipcRenderer.invoke('meetings:get'),       // 2.2
+  meetingsRefresh: () => ipcRenderer.invoke('meetings:refresh'),
+  onMeetings: (cb) => ipcRenderer.on('meetings', (_e, d) => cb(d)),
   onSettings: (cb) => ipcRenderer.on('settings', (_e, d) => cb(d)),
   onTab: (cb) => ipcRenderer.on('panel:tab', (_e, d) => cb(d)),
   onClock: (cb) => ipcRenderer.on('clock', (_e, d) => cb(d)),

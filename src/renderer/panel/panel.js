@@ -202,6 +202,65 @@
   for (const b of $('s-focus').children) b.onclick = () => setRem({ pomo: { focus: +b.dataset.v } });
   for (const b of $('s-rest2').children) b.onclick = () => setRem({ pomo: { rest: +b.dataset.v } });
   $('s-bosskey').addEventListener('change', (e) => setRem({ bossKey: e.target.value === 'off' ? { on: false } : { on: true, key: e.target.value } }));
+  // 2.2 会议提醒 + 系统感知
+  const REP = { none: '', daily: '每天', weekdays: '工作日', weekly: '每周' };
+  const setMeet = async (patch) => { settings = await api.set({ meetings: patch }); fillSettings(); };
+  $('s-meet').addEventListener('change', (e) => setMeet({ on: e.target.checked }));
+  for (const b of $('s-meet-lead').children) b.onclick = () => setMeet({ lead: +b.dataset.v });
+  const pad2 = (n) => String(n).padStart(2, '0');
+  const localAt = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}`; };
+  $('m-at').value = localAt(Date.now() + clockOffset + 30 * 60000 - ((Date.now() + clockOffset) % (15 * 60000)));
+  $('m-add').onclick = async () => {
+    const title = $('m-title').value.trim(), at = $('m-at').value, err = $('m-err');
+    if (!title || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(at)) { err.hidden = false; err.textContent = !title ? '会议名要写。' : '时间要选。'; return; }
+    err.hidden = true;
+    const list = ((settings.meetings && settings.meetings.list) || []).slice(0, 49);
+    list.push({ id: 'm' + Date.now().toString(36), title, at, repeat: $('m-repeat').value, dur: 30 });
+    $('m-title').value = '';
+    await setMeet({ list });
+  };
+  $('m-title').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('m-add').click(); });
+  $('m-ics-save').onclick = async () => { await setMeet({ icsUrl: $('m-ics').value.trim() }); $('m-ics-status').textContent = '正在拉日历……'; $('m-ics-status').className = 'hint'; };
+  $('m-ics-refresh').onclick = async () => { $('m-ics-status').textContent = '正在拉日历……'; fillMeetInfo(await api.meetingsRefresh()); };
+  function fillMeet() {
+    const m = settings.meetings || {};
+    $('s-meet').checked = m.on !== false;
+    for (const b of $('s-meet-lead').children) b.setAttribute('aria-checked', String(+b.dataset.v === (m.lead || 5)));
+    if (document.activeElement !== $('m-ics')) $('m-ics').value = m.icsUrl || '';
+    const ul = $('m-list'); ul.innerHTML = '';
+    for (const x of m.list || []) {
+      const li = document.createElement('li');
+      const t = document.createElement('span'); t.className = 't'; t.textContent = x.title;
+      const w = document.createElement('span'); w.className = 'w'; w.textContent = (REP[x.repeat] ? REP[x.repeat] + ' ' + x.at.slice(11) : x.at.replace('T', ' ').slice(5));
+      const del = document.createElement('button'); del.type = 'button'; del.textContent = '✕'; del.setAttribute('aria-label', '删除 ' + x.title);
+      del.onclick = () => setMeet({ list: (m.list || []).filter((y) => y.id !== x.id) });
+      li.append(t, w, del); ul.append(li);
+    }
+    const S = settings.sense || {};
+    $('s-cpu').checked = S.cpu !== false; $('s-batt').checked = S.battery !== false; $('s-clip').checked = S.clipboard === true;
+  }
+  function fillMeetInfo(info) {
+    if (!info) return;
+    const st = info.status || {}, el = $('m-ics-status');
+    if (!(settings.meetings && settings.meetings.icsUrl)) { el.textContent = '没有订阅。只用手动加的会。'; el.className = 'hint'; }
+    else if (st.ok === true) { el.textContent = `已同步：${st.count} 个日程（${new Date(st.at).toTimeString().slice(0, 5)}，每 30 分钟刷新）`; el.className = 'hint ok'; }
+    else if (st.ok === false) { el.textContent = `拉不下来：${st.error}。检查一下链接（要 .ics 的那个）`; el.className = 'hint bad'; }
+    const ul = $('m-up'); ul.innerHTML = '';
+    if (!info.upcoming || !info.upcoming.length) { const li = document.createElement('li'); li.className = 'empty'; li.textContent = '7 天内没有会。'; ul.append(li); return; }
+    for (const x of info.upcoming) {
+      const li = document.createElement('li');
+      const t = document.createElement('span'); t.className = 't'; t.textContent = x.title;
+      const w = document.createElement('span'); w.className = 'w'; w.textContent = x.at;
+      const g = document.createElement('span'); g.className = 'tag'; g.textContent = x.manual ? '手动' : '日历';
+      li.append(t, w, g); ul.append(li);
+    }
+  }
+  api.onMeetings && api.onMeetings(fillMeetInfo);
+  api.meetings && api.meetings().then(fillMeetInfo);
+  const setSense = async (patch) => { settings = await api.set({ sense: patch }); fillSettings(); };
+  $('s-cpu').addEventListener('change', (e) => setSense({ cpu: e.target.checked }));
+  $('s-batt').addEventListener('change', (e) => setSense({ battery: e.target.checked }));
+  $('s-clip').addEventListener('change', (e) => setSense({ clipboard: e.target.checked }));
   let pomo = null;
   $('pomoBtn').onclick = () => { if (pomo && pomo.phase !== 'done') api.pomoStop(); else api.pomoStart(); };
   function fillPomo() {
@@ -276,6 +335,7 @@
     if (document.activeElement !== $('s-galpha')) { const ga = Math.round((g.opacity == null ? 1 : g.opacity) * 100); $('s-galpha').value = ga; $('s-galpha-v').textContent = ga + '%'; }
     $('s-edge').checked = settings.edgeHide !== false;
     fillRem();
+    fillMeet();
     $('s-belly').checked = settings.bellyHint !== false; $('s-outfit').value = settings.outfit || 'auto';
     const v = Math.round((settings.opacity || 1) * 100);
     $('s-opacity').value = v; $('s-opacity-v').textContent = v + '%';

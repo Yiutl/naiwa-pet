@@ -195,6 +195,43 @@
       <label class="toggle"><span><b>下班冲刺</b><small>到下班那一刻，奶蛙提起公文包冲出屏幕，过一会儿再溜达回来</small></span><input type="checkbox" id="s-dash"><i></i></label>
     </div>
 
+    <!-- 2.2 会议提醒 -->
+    <div class="group" id="g-meet">
+      <div class="remind-head"><span class="label">会议提醒</span><small>开会前奶蛙会慌着跑来告诉你会议名和时间；老板键 / 人不在 / 来客人时先憋着，开会后 2 分钟内补一句</small></div>
+      <label class="toggle"><span><b>会议提醒</b><small>手动加的会 + 下面的日历订阅</small></span><input type="checkbox" id="s-meet"><i></i></label>
+      <div class="row sm"><span class="label">提前多久</span></div>
+      <div class="seg seg6" id="s-meet-lead" role="radiogroup" aria-label="提前多久提醒">
+        <button data-v="1" role="radio">1分</button><button data-v="3" role="radio">3分</button><button data-v="5" role="radio">5分</button><button data-v="10" role="radio">10分</button><button data-v="15" role="radio">15分</button><button data-v="30" role="radio">30分</button>
+      </div>
+      <div class="meet-add">
+        <div class="field"><input id="m-title" type="text" maxlength="60" placeholder="会议名（比如：周会）" aria-label="会议名"></div>
+        <div class="meet-add-row">
+          <div class="field"><input id="m-at" type="datetime-local" aria-label="开始时间"></div>
+          <select id="m-repeat" aria-label="重复"><option value="none">不重复</option><option value="daily">每天</option><option value="weekdays">工作日</option><option value="weekly">每周</option></select>
+          <button type="button" id="m-add" class="mini-btn">添加</button>
+        </div>
+        <p class="hint" id="m-err" hidden></p>
+      </div>
+      <ul class="meet-list" id="m-list" aria-label="手动添加的会议"></ul>
+      <div class="row sm"><span class="label">日历订阅（ICS）</span><span class="sub">Outlook「发布日历」的 ICS 链接，或 Google 日历的「iCal 格式的私密地址」</span></div>
+      <div class="meet-add-row">
+        <div class="field grow"><input id="m-ics" type="password" autocomplete="off" spellcheck="false" placeholder="https://… .ics（只存在本机）" aria-label="ICS 订阅链接"></div>
+        <button type="button" id="m-ics-save" class="mini-btn">保存</button>
+        <button type="button" id="m-ics-refresh" class="mini-btn">刷新</button>
+      </div>
+      <p class="hint" id="m-ics-status"></p>
+      <div class="row sm"><span class="label">接下来</span></div>
+      <ul class="meet-list upcoming" id="m-up"><li class="empty">7 天内没有会。</li></ul>
+    </div>
+
+    <!-- 2.2 系统感知 -->
+    <div class="group" id="g-sense">
+      <div class="remind-head"><span class="label">系统感知</span><small>奶蛙会对电脑的状态有点反应；都只在本机判断</small></div>
+      <label class="toggle"><span><b>CPU 烫了会出汗</b><small>CPU 一直很高时奶蛙扇扇子、冒汗、吐槽（5 秒看一次，几乎不占资源）</small></span><input type="checkbox" id="s-cpu"><i></i></label>
+      <label class="toggle"><span><b>电量反应</b><small>拔电、低电量会讨电，插上电会开心；台式机没有电池就不会触发</small></span><input type="checkbox" id="s-batt"><i></i></label>
+      <label class="toggle"><span><b>剪贴板反应（默认关）</b><small>复制了链接 / 代码 / 数字 / 图片 / 长文时说一句。只看「是什么类型」，内容不保存、不记录、不上传</small></span><input type="checkbox" id="s-clip"><i></i></label>
+    </div>
+
     <div class="group toggles">
       <label class="toggle"><span><b>常驻显示今日工资</b><small>不用把鼠标放上去也能看到</small></span><input type="checkbox" id="s-chip"><i></i></label>
       <label class="toggle"><span><b>上班挂工牌，摸鱼戴墨镜</b><small>上班 / 摸鱼 / 下班三种模式跟着工资设置和系统时间自动切换</small></span><input type="checkbox" id="s-wear"><i></i></label>

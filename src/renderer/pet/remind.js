@@ -17,7 +17,7 @@ export function createRemind(h) {
   //      resting(), sleeping(), wake() → Promise, busy(), edge(), visiting(), hideBubble(), pill(el) }
   const log = (...a) => { if (h.debug) console.log('[remind]', ...a); };
   let running = null, queue = [], pomo = null, token = 0, lastCfg = {};
-  const ORDER = ['pomoFocusEnd', 'pomoRestEnd', 'water', 'sit'];
+  const ORDER = ['meeting', 'pomoFocusEnd', 'pomoRestEnd', 'water', 'sit'];
 
   function onRemind(r) {
     if (!r || !Array.isArray(r.kinds)) return;
@@ -25,11 +25,12 @@ export function createRemind(h) {
     if (r.pomo !== undefined) setPomo(r.pomo);
     log('got', JSON.stringify(r.kinds), r.action, r.late ? 'late' : '');
     if (r.action === 'peek') {   // 贴边：探头说一句，不下来；喝水 / 久坐推迟一会儿
+      if (r.meeting) { const m = r.meeting; h.say(h.line('remind:meeting:peek', { title: m.title, at: m.at, min: m.min }) || `「${m.title}」${m.at}。`, 5000); return; }
       h.say(h.line('remind:peek') || '……喝水。', 3200);
       for (const k of r.kinds) if (k === 'water' || k === 'sit') h.api.remindAck(k, 'snooze');
       return;
     }
-    for (const k of [...r.kinds].sort((a, b) => ORDER.indexOf(a) - ORDER.indexOf(b))) if (!queue.some((q) => q.kind === k)) queue.push({ kind: k, late: !!r.late });
+    for (const k of [...r.kinds].sort((a, b) => ORDER.indexOf(a) - ORDER.indexOf(b))) if (!queue.some((q) => q.kind === k && (!r.meeting || q.meeting.key === r.meeting.key))) queue.push({ kind: k, late: !!r.late, meeting: r.meeting || null });
     if (!running) running = run(++token).finally(() => { running = null; });
   }
   const alive = (t) => t === token;
@@ -57,6 +58,16 @@ export function createRemind(h) {
       return;
     }
     await wakeIfNeeded(); if (!alive(t)) return;
+    if (q.kind === 'meeting') {   // 2.2：快开会了——奶蛙先慌（吓一跳 + 原地小跑 + 闹钟），再把会议名和时间给你看
+      const m = q.meeting || {}, ex = { title: m.title || '会议', at: m.at || '', min: m.min != null ? m.min : '' };
+      if (h.hurry) await h.hurry(m.min);
+      if (!alive(t)) return;
+      const title = h.line(m.min > 0 ? 'remind:meeting' : 'remind:meeting:now', ex) || `「${ex.title}」${ex.at} 开。`;
+      const yes = await h.askChoice(title, '知道了', '等会儿再叫我', 30000);
+      if (yes === false) { h.api.remindAck('meeting', 'snooze', { key: m.key, start: m.start }); h.say(h.line('remind:meeting:later') || '行。开会前一分钟我再喊。', 2400); }
+      else { h.api.remindAck('meeting', 'done', { key: m.key, start: m.start }); if (yes) h.say(h.line('remind:meeting:done', ex) || '去吧。带上脑子。', 2200); }
+      return;
+    }
     if (q.kind === 'water') {
       const yes = await h.askChoice(h.line('remind:water', { min }) || '喝水。', '喝了', '等会儿', 20000);
       if (!alive(t)) return ack('water', 'defer');

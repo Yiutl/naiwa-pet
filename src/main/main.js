@@ -1,5 +1,5 @@
 // 奶蛙桌宠 · 主进程
-const { app, BrowserWindow, ipcMain, screen, Tray, Menu, globalShortcut, shell, nativeImage, protocol, net, powerMonitor } = require('electron');
+const { app, BrowserWindow, ipcMain, screen, Tray, Menu, globalShortcut, shell, nativeImage, protocol, net, powerMonitor, clipboard } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { Store, FREQ_PRESETS } = require('./store');
@@ -20,6 +20,8 @@ const Guests = require('./guests');
 const Stage = require('./stage');
 const Hd = require('./hd-sprites');
 const Timers = require('./timers');
+const Meetings = require('./meetings');   // 2.2 F8
+const Sense = require('./sense');         // 2.2 F11 / F9
 const Arch = require('../shared/moyu-archive');
 protocol.registerSchemesAsPrivileged([
   { scheme: 'naiwa-hd', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true, bypassCSP: true } },
@@ -44,7 +46,7 @@ if (!SHOT_DIR && !app.requestSingleInstanceLock({ eat: initialEat })) {
 }
 
 let store, pet, panel, tray, characters = [];
-let timers = null, bossKeyNow = null, bossPanel = false;   // 2.1：提醒调度 / 老板键
+let timers = null, bossKeyNow = null, bossPanel = false, meetings = null, sense = null;   // 2.1：提醒调度 / 老板键
 // 假时钟（测试三种模式用）：NAIWA_CLOCK=2026-12-04T17:59:30
 let clockOffset = process.env.NAIWA_CLOCK ? (Date.parse(process.env.NAIWA_CLOCK) - Date.now()) || 0 : 0;
 const nowMs = () => Date.now() + clockOffset;
@@ -104,6 +106,8 @@ function applySettings(prev) {
     }
   }
   if (timers && (!prev || JSON.stringify(prev.reminders) !== JSON.stringify(s.reminders))) { timers.settingsChanged(); registerBossKey(); }
+  if (meetings && (!prev || JSON.stringify(prev.meetings) !== JSON.stringify(s.meetings))) { meetings.settingsChanged(); if (panel && !panel.isDestroyed()) panel.webContents.send('meetings', meetingsInfo()); }
+  if (sense && (!prev || JSON.stringify(prev.sense) !== JSON.stringify(s.sense))) sense.settingsChanged();
   if (!prev || prev.contextMenu !== s.contextMenu) {
     if (s.contextMenu) ctxMenu.register(); else ctxMenu.unregister();
   }
@@ -471,8 +475,12 @@ function registerBossKey() {
   try { if (globalShortcut.register(want, () => toggleBoss())) bossKeyNow = want; else console.warn('[naiwa] boss key taken', want); } catch (e) { console.warn('[naiwa] boss key failed', e.message); }
 }
 function setupTimers() {
+  meetings = Meetings.create({ settings, nowMs, fetch: (u, opt) => net.fetch(u, opt), onStatus: () => { if (panel && !panel.isDestroyed()) panel.webContents.send('meetings', meetingsInfo()); } });
+  meetings.start();
+  sense = Sense.create({ settings, nowMs, sendPet, clipboard, quiet: () => !!settings().hidden || !!(timers && timers.boss) || !pet || pet.isDestroyed() || !pet.isVisible() });
+  sense.start();
   timers = Timers.create({
-    settings, nowMs, sendPet,
+    settings, nowMs, sendPet, meetings,
     ctx: () => { const m = modeNow(); return { hidden: !!settings().hidden, stage: !!stage, edge: !!edge, working: m.mode !== 'off' }; },
     idleMs: () => (process.env.NAIWA_IDLE_MS ? Number(process.env.NAIWA_IDLE_MS) : (() => { try { return powerMonitor.getSystemIdleTime() * 1000; } catch (_) { return 0; } })()),
     onChange: () => { rebuildTrayMenu(); if (panel && !panel.isDestroyed()) panel.webContents.send('pomo', timers.pomoInfo()); },
@@ -481,6 +489,7 @@ function setupTimers() {
   registerBossKey();
   setInterval(() => { if (timers.state.pomo) rebuildTrayMenu(); }, 30000);
 }
+function meetingsInfo() { return meetings ? { upcoming: meetings.upcoming(nowMs()), status: meetings.status } : { upcoming: [], status: {} }; }
 function modeNow() { const s = settings(); return Mode.context(s.salary, nowMs(), s.moyu); }
 function trayTip() {
   const s = settings(); const c = modeNow();
@@ -678,7 +687,7 @@ function setupIpc() {
     e.sender.send('belly', belly);
     pumpEat();
   });
-  ipcMain.handle('pet:init', () => ({ settings: settings(), bounds: petBounds(), presets: FREQ_PRESETS, shot: !!SHOT_DIR, lines: loadLines(), clockOffset, dropTest: process.env.NAIWA_DROP || '', autoConfirm: process.env.NAIWA_AUTOCONFIRM || '', visitTest: process.env.NAIWA_VISIT || '', guestPlayTest: process.env.NAIWA_GUESTPLAY || '', guestClickTest: Number(process.env.NAIWA_GUESTCLICK) || 0, visitAt: Number(process.env.NAIWA_VISIT_AT) || 0, guestPlayAt: Number(process.env.NAIWA_GUESTPLAY_AT) || 0, weaponSeq: process.env.NAIWA_WEAPONS || '', duoSeq: process.env.NAIWA_DUO || '', debug: !!process.env.NAIWA_DEBUG, hdPetBase: Hd.status().petBase, hdOnly: process.env.NAIWA_HD_ONLY !== '0', hdSprites: Hd.status().active, edge: edge ? { side: edge.side, phase: edge.phase, workArea: edge.wa } : null, pomo: timers ? timers.pomoInfo() : null, dashTest: process.env.NAIWA_DASH || '', guestDragTest: process.env.NAIWA_GUESTDRAG || '', exerciseTest: process.env.NAIWA_EXERCISE || '' }));
+  ipcMain.handle('pet:init', () => ({ settings: settings(), bounds: petBounds(), presets: FREQ_PRESETS, shot: !!SHOT_DIR, lines: loadLines(), clockOffset, dropTest: process.env.NAIWA_DROP || '', autoConfirm: process.env.NAIWA_AUTOCONFIRM || '', visitTest: process.env.NAIWA_VISIT || '', guestPlayTest: process.env.NAIWA_GUESTPLAY || '', guestClickTest: Number(process.env.NAIWA_GUESTCLICK) || 0, visitAt: Number(process.env.NAIWA_VISIT_AT) || 0, guestPlayAt: Number(process.env.NAIWA_GUESTPLAY_AT) || 0, weaponSeq: process.env.NAIWA_WEAPONS || '', duoSeq: process.env.NAIWA_DUO || '', debug: !!process.env.NAIWA_DEBUG, hdPetBase: Hd.status().petBase, hdOnly: process.env.NAIWA_HD_ONLY !== '0', hdSprites: Hd.status().active, edge: edge ? { side: edge.side, phase: edge.phase, workArea: edge.wa } : null, pomo: timers ? timers.pomoInfo() : null, dashTest: process.env.NAIWA_DASH || '', guestDragTest: process.env.NAIWA_GUESTDRAG || '', exerciseTest: process.env.NAIWA_EXERCISE || '', senseSim: process.env.NAIWA_SENSE_SIM || '' }));
   ipcMain.on('pet:plainHover', () => {   // R1：透明处的普通移动 → 撤销“接收拖放”的临时可点
     if (!pet || !CLICK_THROUGH) return;
     if (Drop.plainHover(dz) === 'disable') { dropHot = false; if (lastIgnore) pet.setIgnoreMouseEvents(true, { forward: true }); }
@@ -773,12 +782,15 @@ function setupIpc() {
   ipcMain.on('aff:event', (_e, ev) => affect(ev));
   ipcMain.handle('pet:feed', (_e, o) => feedPet(o && o.food, o && o.by));
   // ----- 2.1 提醒 / 番茄钟 / 老板键 -----
-  ipcMain.on('remind:ack', (_e, a) => { if (timers && a) { timers.ack(String(a.kind), String(a.result)); if (a.result === 'done') { const ev = { water: 'drink', sit: 'exercise', pomoFocusEnd: 'pomo' }[a.kind]; if (ev) affect(ev); } } });
+  ipcMain.on('remind:ack', (_e, a) => { if (timers && a) { timers.ack(String(a.kind), String(a.result), { key: a.key, start: a.start }); if (a.result === 'done') { const ev = { water: 'drink', sit: 'exercise', pomoFocusEnd: 'pomo' }[a.kind]; if (ev) affect(ev); } } });
   ipcMain.on('pet:event', (_e, ev) => { if (['dash', 'dressUp'].includes(ev)) affect(ev); });
   ipcMain.on('pet:state', (_e, st) => timers && timers.setRenderer(st));
   ipcMain.on('pomo:start', () => timers && timers.pomoStart());
   ipcMain.on('pomo:stop', () => timers && timers.pomoStop());
   ipcMain.on('boss:toggle', () => toggleBoss());
+  // ----- 2.2 会议 -----
+  ipcMain.handle('meetings:get', () => meetingsInfo());
+  ipcMain.handle('meetings:refresh', async () => { if (meetings) await meetings.refresh(); return meetingsInfo(); });
 }
 
 function registerShortcuts() {

@@ -63,6 +63,11 @@
   function gate(kind, ctx, cfg) {
     const pomo = kind === 'pomoFocusEnd' || kind === 'pomoRestEnd';
     if (ctx.boss || ctx.hidden) return 'defer';
+    if (kind === 'meeting') {                                            // 2.2 会议：不受「只在上班时间」限制
+      if (ctx.idleMs >= ACTIVE_MS) return 'defer';                       // 人不在：回来了再说（开会后 2 分钟内还会补）
+      if (ctx.stage || ctx.busy) return 'retry';
+      return ctx.edge ? 'peek' : 'fire';
+    }
     if (!pomo && cfg.onlyWork && !ctx.working) return 'skip';
     if (kind === 'sit' && ctx.idleMs >= AWAY_MS) return 'skip';          // 人都走开了，算起来过
     if (!pomo && ctx.idleMs >= ACTIVE_MS) return 'defer';                // 人不在电脑前：等回来

@@ -3,6 +3,7 @@ import M from './sprites/manifest.js';
 import { createVisits } from './visits.js';
 import { createStage } from './stage.js';
 import { createRemind } from './remind.js';
+import { createSense, drawSweat } from './sense.js';   // 2.2 系统感知
 
 const api = window.naiwa;
 const S = window.NaiwaSalary;
@@ -107,7 +108,12 @@ function loadOne(src) {
   return (img.decode ? img.decode() : new Promise((r, j) => { img.onload = r; img.onerror = j; })).then(() => img);
 }
 async function deriveOne(n, a) {
-  const img = await loadOne(sheetUrl(a.file2)).catch(() => new Promise((r) => setTimeout(r, 300)).then(() => loadOne(sheetUrl(a.file2))));
+  // 2.2：大表（俯卧撑 3816×7254）在并发解码时偶尔失败：多试几次，间隔拉长
+  let img = null;
+  for (const wait of [0, 300, 1200, 3000]) {
+    if (wait) await new Promise((r) => setTimeout(r, wait));
+    try { img = await loadOne(sheetUrl(a.file2)); break; } catch (e) { if (wait === 3000) throw e; }
+  }
   let bm = null;
   try {
     bm = await createImageBitmap(img, { resizeWidth: Math.round(img.naturalWidth / 2), resizeHeight: Math.round(img.naturalHeight / 2), resizeQuality: 'high', premultiplyAlpha: 'premultiply' });
@@ -119,6 +125,13 @@ async function deriveOne(n, a) {
   }
   sheets[n] = bm;
   if (HI_PIN.has(n) && wantHi() && !sheets2[n]) { sheets2[n] = img; hiUse.set(n, performance.now()); } else img.src = '';
+}
+const rederiving = new Set();
+/** 2.2：启动时没解出来的 1x 表，用到时再派生一次（每个动作最多补一次） */
+function rederive(n) {
+  if (rederiving.has(n) || !M.derive1x || !M.actions[n] || !booted) return;
+  rederiving.add(n);
+  deriveOne(n, M.actions[n]).then(() => { dirty = true; }).catch(() => console.error('sprite rederive failed', n));
 }
 function loadSheets() {
   const entries = Object.entries(M.actions);
@@ -1154,6 +1167,21 @@ function playA(name, opts = {}) {
   });
 }
 let remind = null, lastStateKey = '';
+let sense = null;   // 2.2 系统感知（renderer/pet/sense.js）
+/** 2.2 会议快开始了：吓一跳（！+ 闹钟 + 汗）→ 原地小碎步跑两秒 → 站好。返回 Promise（演完 / 被打断都会 resolve） */
+function hurry(min) {
+  return new Promise((res) => {
+    let done = false; const fin = () => { if (done) return; done = true; clearTimeout(to); res(); };
+    const to = setTimeout(fin, 6000);
+    hideBubble(); props = []; poke();
+    addProp(1.1, (c, t) => drawBang(c, lastHead.x, lastHead.y - 8, t));
+    addProp(3.4, (c, t) => drawAlarm(c, lastHead.x - 64, lastHead.y + 20, t, min != null ? min : ''), 0.15);
+    addProp(3.4, (c, t) => drawSweat(c, lastHead, t, 3.4));
+    const run = () => start({ name: 'hurryRun', sprite: 'walk', mode: 'loop', rate: 2.6, dur: 1.8, fx: (t) => ({ dx: Math.sin(t * 16) * 5, dy: -Math.abs(Math.sin(t * 16)) * 3 }), onEnd: () => { if (current) current.onAbort = null; idle(rand(1.5, 2.5)); fin(); }, onAbort: fin });
+    if (M.actions.shock) start({ name: 'hurry', sprite: 'shock', mode: 'once', onEnd: () => { if (current) current.onAbort = null; run(); }, onAbort: fin });
+    else run();
+  });
+}
 function reportState() {
   if (!api.state) return;
   const st = { busy: !!(busyNow() || drag || eatMode), sleeping: !!(resting || sleeping) };
@@ -1695,7 +1723,7 @@ let dirty = true, lastKey = '', lastPose = null;
 function draw(now) {
   const c = frozen || current;
   if (!c || !c.a) return;
-  if (hdOnly ? !sheets2[c.sprite] : !sheets[c.sprite]) { if (hdOnly) ensureHi(c.sprite); return; }   // 还在解码：保留上一帧画面
+  if (hdOnly ? !sheets2[c.sprite] : !sheets[c.sprite]) { if (hdOnly) ensureHi(c.sprite); else rederive(c.sprite); return; }   // 还在解码：保留上一帧画面
   const a = c.a;
   const cell = a.seq[Math.max(0, Math.min(a.seq.length - 1, c.frame))];
   const f = c.fx ? c.fx(c.t || 0) : {};
@@ -1756,6 +1784,7 @@ function frame(now) {
     if (!SHOT && visits && settings.visits !== false) visits.tick();
     if (!SHOT) moodTick();
     if (remind) remind.render();
+    if (sense && !SHOT) sense.tick();
     reportState();
   }
   requestAnimationFrame(frame);
@@ -1863,7 +1892,17 @@ api.onShot(async (cmd) => {
     askChoice, playA, resting: () => resting, sleeping: () => sleeping,
     wake: () => new Promise((res) => { if (resting) wakeUp(() => { idle(rand(1, 2)); res(); }); else { sleeping = false; start({ name: 'idle', mode: 'loop', dur: 1.2, onEnd: () => res() }); } }),   // 轻轻叫醒（不是惊醒）
     hideBubble, pill: () => document.getElementById('pomoPill'),
+    hurry,
   });
+  sense = createSense({
+    api, debug, S: window.NaiwaSense, settings: () => settings,
+    say: (t, ms) => say(t, ms, { force: true }), line: (tr, ex) => (ex ? lineWith(tr, ex) : line(tr)),
+    play: (n, o) => { poke(); play(n, o || {}); }, addProp, head: () => lastHead,
+    canReact: () => idleish() && !visiting && !(current && current.name === 'walk') && !(remind && remind.running),
+    edge: () => !!edgeState, sleeping: () => resting || sleeping,
+  });
+  api.onSense && api.onSense((ev) => { if (!frozen && sense) sense.onSense(ev); });
+  if (init.senseSim) sense.simulate(init.senseSim); else if (!SHOT) sense.startBattery();
   if (init.pomo) remind.setPomo(init.pomo);
   api.onRemind && api.onRemind((r) => { if (frozen) return; poke(); remind.onRemind(r); });
   api.onPomo && api.onPomo((p) => remind.onPomo(p));

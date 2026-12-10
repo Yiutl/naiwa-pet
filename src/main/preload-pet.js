@@ -55,7 +55,8 @@ contextBridge.exposeInMainWorld('naiwa', {
   shotAck: (d) => ipcRenderer.send('shot:ack', d),
   // 2.1 提醒 / 番茄钟 / 老板键
   onRemind: on('pet:remind'),
-  remindAck: (kind, result) => ipcRenderer.send('remind:ack', { kind, result }),
+  remindAck: (kind, result, extra) => ipcRenderer.send('remind:ack', { kind, result, ...(extra || {}) }),
+  onSense: on('pet:sense'),                                  // 2.2 CPU / 剪贴板类型
   onPomo: on('pet:pomo'),
   pomoStart: () => ipcRenderer.send('pomo:start'),
   onBoss: on('pet:boss'),

@@ -195,3 +195,19 @@ kbd { font: 700 12px var(--num); padding: 2px 7px; border: 1.5px solid var(--ink
 .remind-head { display: block; margin: 4px 0 8px; }
 .remind-head .label { display: block; font-weight: 700; margin-bottom: 2px; }
 .remind-head small { display: block; color: var(--muted, #7a6a4a); font-size: 12px; line-height: 1.5; }
+
+/* 2.2 会议提醒 */
+.meet-add { display: grid; gap: 8px; margin: 10px 0 6px; }
+.meet-add-row { display: flex; gap: 8px; align-items: center; margin: 6px 0; }
+.meet-add-row .field { flex: 1; } .meet-add-row .field.grow { flex: 1 1 auto; }
+.meet-add-row select { min-height: 40px; border: 2px solid var(--ink); border-radius: 10px; background: #fff; font-weight: 700; padding: 0 6px; }
+.mini-btn { min-height: 40px; padding: 0 12px; border: 2px solid var(--ink); border-radius: 10px; background: var(--yellow, #F7CF5C); font-weight: 800; cursor: pointer; white-space: nowrap; }
+.mini-btn:active { transform: translateY(1px); }
+.meet-list { list-style: none; margin: 4px 0 8px; padding: 0; display: grid; gap: 6px; }
+.meet-list li { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border: 2px solid var(--ink); border-radius: 10px; background: #fff; font-size: 13px; }
+.meet-list li .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; }
+.meet-list li .w { font: 600 13px var(--num); color: var(--muted, #7a6a4a); white-space: nowrap; }
+.meet-list li button { border: 0; background: none; font-size: 16px; cursor: pointer; color: #C0492B; }
+.meet-list li.empty { justify-content: center; color: var(--muted, #7a6a4a); border-style: dashed; }
+.meet-list.upcoming li .tag { font-size: 11px; padding: 1px 6px; border-radius: 6px; background: #EFE6CF; }
+#m-ics-status.ok { color: #3E7A33; } #m-ics-status.bad { color: #C0492B; }

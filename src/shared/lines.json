@@ -1933,6 +1933,238 @@
   {
    "t": "西装先脱了。运动要穿背心。……我没有背心。",
    "on": "exercise:undress"
+  },
+  {
+   "t": "烫。CPU {cpu}。我在冒烟，不是在冒仙气。",
+   "on": "sense:cpuHot"
+  },
+  {
+   "t": "这电脑在煎奶蛙。七分熟了。",
+   "on": "sense:cpuHot"
+  },
+  {
+   "t": "风扇在叫。我也在叫。啊——",
+   "on": "sense:cpuHot"
+  },
+  {
+   "t": "{cpu}。你是不是偷偷在炼丹。",
+   "on": "sense:cpuHot"
+  },
+  {
+   "t": "扇扇。扇不动。电脑比我还热。",
+   "on": "sense:cpuHot"
+  },
+  {
+   "t": "我出汗了。蛙是不出汗的。所以我现在不是蛙。",
+   "on": "sense:cpuHot"
+  },
+  {
+   "t": "……凉快了。我又是蛙了。",
+   "on": "sense:cpuCool"
+  },
+  {
+   "t": "风扇不叫了。世界安静了。",
+   "on": "sense:cpuCool"
+  },
+  {
+   "t": "退烧。可以继续摸了。",
+   "on": "sense:cpuCool"
+  },
+  {
+   "t": "拔了？行。从现在开始我按格过日子。",
+   "on": "sense:unplug"
+  },
+  {
+   "t": "断奶了。电的那种。",
+   "on": "sense:unplug"
+  },
+  {
+   "t": "没插电。我开始省着喘气。",
+   "on": "sense:unplug"
+  },
+  {
+   "t": "拔电线的手，好冷漠。",
+   "on": "sense:unplug"
+  },
+  {
+   "t": "电。给点电。就一口。",
+   "on": "sense:low"
+  },
+  {
+   "t": "{batt}。我快变成一张奶蛙照片了。",
+   "on": "sense:low"
+  },
+  {
+   "t": "电量见底。我在用意念发光。",
+   "on": "sense:low"
+  },
+  {
+   "t": "插头呢。我饿的不是饭。",
+   "on": "sense:low"
+  },
+  {
+   "t": "{batt}！要没电了！真的！遗言是：存盘。",
+   "on": "sense:critical"
+  },
+  {
+   "t": "我看见光了。是低电量的红光。",
+   "on": "sense:critical"
+  },
+  {
+   "t": "快插电。我不想变成屏保。",
+   "on": "sense:critical"
+  },
+  {
+   "t": "插上了！活了！哟齁齁齁！",
+   "on": "sense:plug"
+  },
+  {
+   "t": "电来了。我又可以了。",
+   "on": "sense:plug"
+  },
+  {
+   "t": "有电。我宣布今天是奶蛙复活节。",
+   "on": "sense:plug"
+  },
+  {
+   "t": "滋滋滋。舒服。",
+   "on": "sense:plug"
+  },
+  {
+   "t": "复制了个链接。别点。……算了你点吧。",
+   "on": "clip:url"
+  },
+  {
+   "t": "链接。又要去别的网站摸鱼了？",
+   "on": "clip:url"
+  },
+  {
+   "t": "网址。我闻到了摸鱼的味道。",
+   "on": "clip:url"
+  },
+  {
+   "t": "代码！你在上班！我好感动！",
+   "on": "clip:code"
+  },
+  {
+   "t": "这段代码，我看不懂，但我支持你。",
+   "on": "clip:code"
+  },
+  {
+   "t": "复制粘贴工程师，你好。",
+   "on": "clip:code"
+  },
+  {
+   "t": "花括号。好多花括号。我晕了。",
+   "on": "clip:code"
+  },
+  {
+   "t": "一串数字。是工资吗。不像。",
+   "on": "clip:number"
+  },
+  {
+   "t": "数字。我数了，是个数。",
+   "on": "clip:number"
+  },
+  {
+   "t": "复制数字干嘛。要转账给我吗。",
+   "on": "clip:number"
+  },
+  {
+   "t": "复制了张图。是我吗。是我吧。",
+   "on": "clip:image"
+  },
+  {
+   "t": "图片。我没看，我发誓（我看不见）。",
+   "on": "clip:image"
+  },
+  {
+   "t": "一张图。希望里面有奶蛙。",
+   "on": "clip:image"
+  },
+  {
+   "t": "这么长。你要背下来吗。",
+   "on": "clip:long"
+  },
+  {
+   "t": "一大段字。我替你累了。",
+   "on": "clip:long"
+  },
+  {
+   "t": "好长。这是论文还是遗书。",
+   "on": "clip:long"
+  },
+  {
+   "t": "一个路径。你要带我去哪。",
+   "on": "clip:path"
+  },
+  {
+   "t": "文件夹地址。那里有吃的吗。",
+   "on": "clip:path"
+  },
+  {
+   "t": "邮箱地址。别把我也发出去。",
+   "on": "clip:email"
+  },
+  {
+   "t": "@。圈起来的 a。好看。",
+   "on": "clip:email"
+  },
+  {
+   "t": "「{title}」{at} 开！还有{min}分钟！跑起来！",
+   "on": "remind:meeting"
+  },
+  {
+   "t": "{min}分钟后（{at}）「{title}」。我先替你慌一下。",
+   "on": "remind:meeting"
+  },
+  {
+   "t": "开会了开会了。「{title}」，{at}。带上脑子。",
+   "on": "remind:meeting"
+  },
+  {
+   "t": "「{title}」。{at}。还有{min}分钟。我已经在跑了。",
+   "on": "remind:meeting"
+  },
+  {
+   "t": "「{title}」{at} 已经开始了！冲！",
+   "on": "remind:meeting:now"
+  },
+  {
+   "t": "「{title}」{at} 开了。你还在这里看蛙？",
+   "on": "remind:meeting:now"
+  },
+  {
+   "t": "……「{title}」{at}。",
+   "on": "remind:meeting:peek"
+  },
+  {
+   "t": "（探头）「{title}」{at}，还有{min}分钟。",
+   "on": "remind:meeting:peek"
+  },
+  {
+   "t": "行。开会前一分钟我再喊。",
+   "on": "remind:meeting:later"
+  },
+  {
+   "t": "好。我替你盯着表。",
+   "on": "remind:meeting:later"
+  },
+  {
+   "t": "等会儿就等会儿。我不催。（我会催）",
+   "on": "remind:meeting:later"
+  },
+  {
+   "t": "去吧。少说话，多点头。",
+   "on": "remind:meeting:done"
+  },
+  {
+   "t": "祝你开会不被点名。",
+   "on": "remind:meeting:done"
+  },
+  {
+   "t": "开完回来摸我。",
+   "on": "remind:meeting:done"
   }
  ]
 }

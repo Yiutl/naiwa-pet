@@ -75,6 +75,7 @@
       holiday: ctx.holiday || '', size: ctx.size || '', count: ctx.count != null ? ctx.count : '', outfitName: ctx.outfitName || '',
       sec: ctx.leftSec != null ? Math.ceil(ctx.leftSec) : '',
       min: ctx.min != null && ctx.min !== '' ? ctx.min : '',   // 2.1 提醒：间隔 / 番茄钟分钟数
+      title: ctx.title || '', at: ctx.at || '', cpu: ctx.cpu || '', batt: ctx.batt || '',   // 2.2 会议标题 / 时间、CPU / 电量
     };
     return String(text).replace(/\{(\w+)\}/g, (m, k) => (k in vars ? vars[k] : m));
   }
