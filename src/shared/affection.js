@@ -10,7 +10,7 @@
   const DEFAULT = 40, MAX = 100, MIN = 0;
   const DAY_CAP = 15;                       // 每天最多靠互动涨 15 点，防止狂点刷满
   const NEGLECT_AFTER_H = 12, NEGLECT_STEP_H = 12, NEGLECT_MAX = 10;
-  const DELTA = { feed: 2, eat: 2, eatBig: 3, pat: 3, tickle: 2, photo: 1, visit: 1, visitJoy: 2, help: 3, intimate: 1, punch: -5, slap: -3 };
+  const DELTA = { feed: 2, eat: 2, eatBig: 3, pat: 3, tickle: 2, photo: 1, visit: 1, visitJoy: 2, help: 3, intimate: 1, punch: -5, slap: -3, guestFeed: 1, guestPlay: 1, hi5: 1, hug: 2, nuzzle: 1 };   // 2.0：客人互动 / 蹭蹭
   const clamp = (v) => Math.max(MIN, Math.min(MAX, Math.round(Number(v) || 0)));
   function dayKey(ms) { const d = new Date(ms); return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`; }
   function init() { return { value: DEFAULT, last: 0, neglect: 0, day: '', dayGain: 0 }; }

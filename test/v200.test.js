@@ -56,3 +56,98 @@ test('R8 安装包瘦身：afterPack 删掉 SwiftShader / Vulkan / d3dcompiler�
   assert.ok(fs.statSync(path.join(ROOT, 'art/fallback-lq/pet-2x/sleepLoop.webp')).size < 80000);
   assert.ok(!/getContext\(['"]webgl/.test(pet()), '只用 Canvas 2D');
 });
+
+// ---------- M2 舞台模式（内存方案 1） ----------
+const Stage = require('../src/main/stage.js');
+test('M2 舞台：工作区全宽、底边对齐奶蛙、高度够放大的客人', () => {
+  const r = Stage.stageRect({ x: 1382, y: 600, width: 420, height: 480 }, { x: 0, y: 0, width: 1920, height: 1040 }, 1, 1);
+  assert.deepEqual(r, { x: 0, y: 560, width: 1920, height: 520 });
+  const r2 = Stage.stageRect({ x: 100, y: 300, width: 630, height: 720 }, { x: -1920, y: 0, width: 1920, height: 1080 }, 1.5, 1.4);
+  assert.equal(r2.x, -1920); assert.equal(r2.y + r2.height, 1020); assert.equal(r2.height, Math.round(520 * 1.5 * 1.4));
+  assert.equal(Stage.stageRect({ x: 0, y: 0, width: 420, height: 480 }, { x: 0, y: 0, width: 800, height: 600 }, 1, 0.6).height, 520, '客人缩小也不会比原来矮');
+});
+test('M2 舞台：奶蛙在舞台里不出界；贴边 / 拖拽 / 隐藏 / 截图模式不进舞台', () => {
+  const rect = { x: 0, y: 560, width: 1920, height: 520 }, size = { w: 420, h: 480 };
+  assert.deepEqual(Stage.clampOff({ x: 5000, y: 999 }, rect, size), { x: 1920 - 294, y: 40 });
+  assert.deepEqual(Stage.clampOff({ x: -999, y: -5 }, rect, size), { x: -126, y: 0 });
+  assert.ok(Stage.canStage({ visible: true }));
+  for (const k of ['edge', 'dragging', 'eating', 'shot']) assert.ok(!Stage.canStage({ visible: true, [k]: true }), k);
+  assert.ok(!Stage.canStage({ visible: false }));
+});
+test('M2 不再有客人窗口：主进程没有 GuestHost，导演的 gcmd 交给本窗口的客人层', () => {
+  const main = read('src/main/main.js'), st = read('src/renderer/pet/stage.js'), html = read('src/renderer/pet/index.html');
+  assert.ok(!/GuestHost|preload-guest/.test(main));
+  assert.ok(/ipcMain\.handle\('pet:stage'/.test(main) && /function petBounds/.test(main));
+  assert.ok(/NaiwaGuestStage\.create/.test(st) && /api\.stage\(true\)/.test(st));
+  assert.ok(html.indexOf('id="gc"') < html.indexOf('id="stage"'), '客人画布在奶蛙后面');
+  assert.ok(html.includes('../guest/guest.js') && html.includes('guestplay.js'));
+  // 拖奶蛙 / 隐藏 / 改大小 / 换屏都会先收场
+  assert.ok(/stageOff\('drag'\)/.test(main) && /stageOff\('hidden'\)/.test(main) && /stageOff\('scale'\)/.test(main) && /stageOff\('display'\)/.test(main));
+  // 鼠标坐标先换成奶蛙本体坐标
+  const pet = read('src/renderer/pet/pet.js');
+  assert.ok(/function hitE\(e\)/.test(pet) && !/hitAt\(e\.clientX, e\.clientY\)/.test(pet));
+});
+test('M2 客人层：工厂化、能点中客人、能拖、用户偏移在下一次走路时并入', () => {
+  global.window = global.window || {};
+  delete require.cache[require.resolve('../src/renderer/guest/guest.js')];
+  require('../src/renderer/guest/guest.js');
+  assert.equal(typeof window.NaiwaGuestStage.create, 'function');
+  const src = read('src/renderer/guest/guest.js');
+  assert.ok(/function hit\(x, y\)/.test(src) && /function nudge\(gid, dx\)/.test(src));
+  assert.ok(/if \(user\.has\(g\.gid\)\) \{ g\.x = gx\(g\); user\.delete\(g\.gid\); \}/.test(src));
+  assert.ok(/bubblesEl\.style\.setProperty\('--k'/.test(src), '不改奶蛙页面的 --k');
+  assert.ok(/d\.gk/.test(src) && /alpha/.test(src));
+});
+test('M2 客人设置默认值', () => {
+  const s = read('src/main/store.js');
+  assert.ok(/guest: \{ scale: 1, opacity: 1, freq: 'follow' \}/.test(s));
+  assert.ok(/freqOf\(\)/.test(read('src/renderer/pet/visits.js')));
+});
+
+// ---------- M3 属性数据：饱食度 / 成就 / 统计 ----------
+const Sat = require('../src/shared/satiety.js'), Ach = require('../src/shared/achievements.js');
+const H = 3600000;
+test('M3 饱食度：按墙钟每小时 −4，最低 0；时钟回拨不加', () => {
+  const s = { value: 70, last: 1 };
+  assert.equal(Sat.current(s, 1 + 5 * H).value, 50);
+  assert.equal(Sat.current(s, 100 * H).value, 0);
+  assert.equal(Sat.current({ value: 70, last: 0 }, 5 * H).value, 70, '没记录过时间 = 从现在开始算');
+  assert.equal(Sat.current({ value: 70, last: 10 * H }, 5 * H).value, 70);
+  assert.equal(Sat.current(null, 123).value, Sat.DEFAULT);
+  assert.equal(Sat.level(10), 'starving'); assert.equal(Sat.level(30), 'hungry'); assert.equal(Sat.level(60), 'ok'); assert.equal(Sat.level(80), 'full');
+});
+test('M3 投喂：按食物加；95 以上拒绝（只结算衰减）；不超过 100', () => {
+  const r = Sat.feed({ value: 20, last: 0 }, 'melon', 0);
+  assert.equal(r.state.value, 45); assert.equal(r.gained, 25); assert.ok(!r.refused); assert.equal(r.level, 'ok');
+  assert.equal(Sat.feed({ value: 90, last: 0 }, 'bottle', 0).state.value, 100);
+  const no = Sat.feed({ value: 96, last: 0 }, 'cookie', 0); assert.ok(no.refused); assert.equal(no.state.value, 96);
+  assert.equal(Sat.feed({ value: 50, last: 0 }, 'unknown', 0).gained, Sat.FOODS.cookie);
+  assert.equal(Sat.hoursUntilHungry({ value: 75, last: 0 }, 0), 10);
+});
+test('M3 统计：事件计数 + 一起过的天数（同一天只算一次）', () => {
+  const d1 = new Date(2026, 11, 10, 10).getTime(), d2 = new Date(2026, 11, 11, 9).getTime();
+  let st = Ach.bump({}, 'feed', d1); st = Ach.bump(st, 'guestFeed', d1); st = Ach.bump(st, 'pat', d1); st = Ach.bump(st, 'nope', d2);
+  assert.equal(st.feeds, 2); assert.equal(st.pats, 1); assert.equal(st.days, 2);
+  assert.deepEqual(Object.keys(Ach.stats({})).sort(), [...Ach.STAT_KEYS, 'lastDay'].sort());
+});
+test('M3 成就：达到门槛才解锁，已解锁的不重复；名字有奶蛙味', () => {
+  assert.deepEqual(Ach.check({}, {}, {}), []);
+  assert.deepEqual(Ach.check({ feeds: 1 }, {}, {}), ['first_feed']);
+  assert.deepEqual(Ach.check({ feeds: 1 }, {}, { first_feed: 1 }), []);
+  assert.ok(Ach.check({}, { affection: 70 }, {}).includes('aff_65'));
+  assert.ok(Ach.check({ hi5s: 10, hugs: 10 }, {}, {}).includes('guest_20'));
+  const ids = Ach.LIST.map((a) => a.id); assert.equal(new Set(ids).size, ids.length); assert.ok(ids.length >= 15);
+  assert.ok(Ach.LIST.some((a) => a.name === '饭呢。') && Ach.LIST.some((a) => a.name === '哟齁齁齁'));
+  assert.equal(Ach.info('starved').name, '饭呢。');
+});
+test('M3 接线：主进程投喂先结算饱食度；亲密度事件同时记统计 / 成就；默认值', () => {
+  const m = read('src/main/main.js'), st = read('src/main/store.js');
+  assert.ok(/function feedPet\(food, by\)/.test(m) && /ipcMain\.handle\('pet:feed'/.test(m));
+  assert.ok(/Ach\.bump\(s\.stats, e, now\)/.test(m) && /sendPet\('pet:achv'/.test(m));
+  assert.ok(/satiety: \{ value: 70, last: 0 \}/.test(st) && /stats: \{\}/.test(st) && /achievements: \{\}/.test(st));
+  const p = read('src/renderer/pet/pet.js');
+  assert.ok(/api\.feed\(\{ food, by: opt\.by \|\| null \}\)/.test(p) && /function feedAnim\(food, r, opt = \{\}\)/.test(p));
+  assert.ok(!/feed: 'feed', punch/.test(p), '投喂的亲密度改由主进程结算（太饱不加）');
+  const A = require('../src/shared/affection.js');
+  const a = A.apply({ value: 50, last: 0, neglect: 0, day: '', dayGain: 0 }, 'hug', Date.now()); assert.equal(a.value, 52);
+});

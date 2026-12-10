@@ -1,0 +1,51 @@
+/* 奶蛙桌宠 · 2.0 成就 + 统计（纯函数，可单测）
+ * 统计只是计数器；成就 = 计数 / 状态达到门槛就解锁（解锁时间记下来，不会再丢） */
+(function (root, factory) {
+  const api = factory();
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.NaiwaAchievements = api;
+})(typeof self !== 'undefined' ? self : this, function () {
+  /** 事件 → 计数器（亲密度事件 + 2.0 新事件） */
+  const EVENT_STAT = {
+    feed: 'feeds', guestFeed: 'feeds', pat: 'pats', tickle: 'tickles', photo: 'photos', punch: 'punches', slap: 'punches',
+    eat: 'eats', eatBig: 'eats', visit: 'visits', visitJoy: 'visits', help: 'helps', intimate: 'intimates',
+    guestPlay: 'guestPlays', hi5: 'hi5s', hug: 'hugs', nuzzle: 'nuzzles', overfed: 'overfed', starved: 'starved', wake: 'wakes',
+  };
+  /** [id, 名字, 说明, 判定(stats, ctx)] —— 名字走奶蛙的调调：短、平、偶尔嘴硬 */
+  const LIST = [
+    ['first_feed', '第一口', '第一次投喂', (s) => s.feeds >= 1],
+    ['feed_50', '饲养员', '投喂 50 次', (s) => s.feeds >= 50],
+    ['overfed', '撑了', '在奶蛙说「饱了」之后还要喂', (s) => s.overfed >= 1],
+    ['starved', '饭呢。', '饿到饿扁了', (s) => s.starved >= 1],
+    ['pat_30', '摸头杀', '摸头 30 次', (s) => s.pats >= 30],
+    ['tickle_20', '哟齁齁齁', '挠痒痒 20 次', (s) => s.tickles >= 20],
+    ['photo_10', '营业中', '拍照 10 次', (s) => s.photos >= 10],
+    ['eat_100', '碎纸机', '喂了 100 个文件', (s) => s.eats >= 100],
+    ['punch_10', '记仇本', '打了奶蛙 10 下', (s) => s.punches >= 10],
+    ['visit_10', '热闹', '朋友来串门 10 次', (s) => s.visits >= 10],
+    ['guest_20', '导演', '点客人做动作 / 互动 20 次', (s) => s.guestPlays + s.hi5s + s.hugs >= 20],
+    ['hi5_10', '啪！', '和客人击掌 10 次', (s) => s.hi5s >= 10],
+    ['hug_10', '贴贴', '和客人贴贴 10 次', (s) => s.hugs >= 10],
+    ['nuzzle_10', '蹭蹭', '被奶蛙蹭了 10 次', (s) => s.nuzzles >= 10],
+    ['aff_65', '熟了', '亲密度到 65', (s, c) => (c.affection || 0) >= 65],
+    ['aff_95', '黏人精', '亲密度到 95', (s, c) => (c.affection || 0) >= 95],
+    ['days_7', '一周了', '一起过了 7 天', (s) => s.days >= 7],
+    ['days_30', '老夫老妻', '一起过了 30 天', (s) => s.days >= 30],
+  ];
+  const STAT_KEYS = ['feeds', 'pats', 'tickles', 'photos', 'punches', 'eats', 'visits', 'helps', 'intimates', 'guestPlays', 'hi5s', 'hugs', 'nuzzles', 'overfed', 'starved', 'wakes', 'days'];
+  function stats(s) { const o = {}; for (const k of STAT_KEYS) o[k] = Math.max(0, Math.floor(Number(s && s[k]) || 0)); o.lastDay = (s && s.lastDay) || ''; return o; }
+  function dayKey(ms) { const d = new Date(ms); return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`; }
+  /** 记一次事件（不改入参）；顺便数“一起过的天数” */
+  function bump(s, ev, now, n = 1) {
+    const o = stats(s); const k = EVENT_STAT[ev]; if (k) o[k] += n;
+    if (now) { const d = dayKey(now); if (o.lastDay !== d) { o.lastDay = d; o.days += 1; } }
+    return o;
+  }
+  /** 新解锁的成就 id 列表 */
+  function check(s, ctx, unlocked) {
+    const st = stats(s), u = unlocked || {};
+    return LIST.filter(([id, , , f]) => !u[id] && f(st, ctx || {})).map(([id]) => id);
+  }
+  function info(id) { const a = LIST.find((x) => x[0] === id); return a ? { id: a[0], name: a[1], desc: a[2] } : null; }
+  return { EVENT_STAT, LIST: LIST.map(([id, name, desc]) => ({ id, name, desc })), STAT_KEYS, stats, bump, check, info, dayKey };
+});

@@ -1,0 +1,69 @@
+// 2.0 舞台模式（渲染进程这一半）：客人来时窗口变成一条大舞台，奶蛙本体画在 off 处，客人层画在同一个窗口里。
+// 导演（visits.js）照旧发 gcmd；这里把它们直接交给本窗口里的客人层，不再走主进程转发。
+export function createStage(h) {
+  const { api } = h;
+  const body = document.body, stageEl = document.getElementById('stage');
+  const layer = window.NaiwaGuestStage.create({ canvas: document.getElementById('gc'), bubbles: document.getElementById('gbubbles'), emit: (e) => evts.forEach((f) => f(e)) });
+  const evts = [], aborts = [];
+  let st = null, opening = null, queue = [], chars = null, lastKey = '';
+
+  function off() { if (!st) return { x: 0, y: 0 }; const w = h.win(); return { x: w.x - st.rect.x, y: w.y - st.rect.y }; }
+  /** 每帧调：奶蛙本体跟着 win.x / win.y 在舞台里挪 */
+  function apply() {
+    if (!st) return;
+    const o = off(), w = h.win(), key = `${Math.round(o.x)},${Math.round(o.y)},${w.width},${w.height}`;
+    if (key === lastKey) return; lastKey = key;
+    stageEl.style.width = w.width + 'px'; stageEl.style.height = w.height + 'px';
+    stageEl.style.translate = `${Math.round(o.x)}px ${Math.round(o.y)}px`;
+  }
+  function enter(s) {
+    st = { rect: s.rect }; lastKey = '';
+    body.classList.add('staged'); apply();
+    layer.init({ chars, k: h.k(), gk: s.gk, alpha: s.alpha, rect: s.rect, debug: h.debug });
+  }
+  function leave(why, notify) {
+    const was = !!st || !!opening;
+    st = null; opening = null; queue = []; lastKey = '';
+    layer.stop();
+    body.classList.remove('staged'); stageEl.style.width = stageEl.style.height = stageEl.style.translate = '';
+    if (was && notify) aborts.forEach((f) => f(why));
+  }
+  async function open() {
+    if (st || opening) return;
+    opening = (async () => {
+      if (!chars) chars = await api.chars();
+      const s = await api.stage(true);
+      return s;
+    })();
+    const p = opening; const s = await p;
+    if (opening !== p) return;          // 半路被收场了
+    opening = null;
+    if (!s) { queue = []; return; }
+    enter(s);
+    const q = queue; queue = []; for (const c of q) layer.cmd(c);
+  }
+  function cmd(c) {
+    if (!c) return;
+    if (c.op === 'open') return void open();
+    if (c.op === 'close') { const was = !!st || !!opening; leave('close', false); if (was) api.stage(false); return; }
+    if (opening) { queue.push(c); return; }
+    if (st) layer.cmd(c);
+  }
+  api.onStage && api.onStage((m) => { if (m && !m.on) leave(m.why || 'main', true); });
+  api.onStageOpts && api.onStageOpts((g) => { if (st && g) layer.setOpts({ k: h.k(), gk: g.scale || 1, alpha: g.opacity == null ? 1 : g.opacity }); });
+  return {
+    layer, off, apply,
+    get active() { return !!st; },
+    /** 窗口坐标 → 舞台里奶蛙本体的坐标 */
+    local(x, y) { const o = off(); return { x: x - o.x, y: y - o.y }; },
+    /** 窗口坐标上的客人 */
+    guestAt(x, y) { if (!st) return null; return layer.hit(x + st.rect.x, y + st.rect.y); },
+    // 给导演用的“api”：和以前主进程转发的一模一样
+    guestApi: {
+      guest: cmd,
+      onGuestEvent: (f) => { evts.push(f); },
+      onGuestAbort: (f) => { aborts.push(f); },
+      chars: () => (chars ? Promise.resolve(chars) : api.chars().then((c) => (chars = c))),
+    },
+  };
+}

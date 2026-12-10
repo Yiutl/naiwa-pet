@@ -65,7 +65,7 @@ test('K1 气泡避让：同时说话的气泡互不重叠，也不压奶蛙的�
   const items = [{ x: 100, y: 6, w: 120, h: 40, hx: 160, born: 1 }, { x: 110, y: 6, w: 120, h: 40, hx: 170, born: 2 }];
   Lay.layout(items, [], { width: 600, height: 300, gap: 6, pad: 4 });
   assert.strictEqual(Lay.overlaps(items, 1), 0);
-  assert.ok(guest.includes('NaiwaBubbleLayout') && read('src/renderer/guest/index.html').includes('bubble-layout.js'));
+  assert.ok(guest.includes('NaiwaBubbleLayout') && read('src/renderer/pet/index.html').includes('bubble-layout.js'));
   assert.ok(pet.includes('visits.frogBubble(') && visits.includes("op: 'frogBub'") && guest.includes('frogBub:'));
 });
 test('D1 台词：新增一批抽象搞笑台词，含惊醒 / 贴边触发，且不重复', () => {

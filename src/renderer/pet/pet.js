@@ -1,6 +1,7 @@
 // 奶蛙桌宠 · 桌宠窗口：2D 逐帧精灵播放、动作调度、鼠标互动、吃文件
 import M from './sprites/manifest.js';
 import { createVisits } from './visits.js';
+import { createStage } from './stage.js';
 
 const api = window.naiwa;
 const S = window.NaiwaSalary;
@@ -36,7 +37,7 @@ function clockNow() { return Date.now() + clockOffset; }
 let autoConfirm = '', debug = false, booted = false;
 let coverUntil = 0, coverFrom = 0;           // v1.6：捂眼（从指缝偷看）
 let edgeState = null;                      // 1.7.0 贴边隐藏：{ side: left|right|top, phase: hidden|peek, workArea }
-let visits = null, visiting = false;      // v1.5：奶家人串门导演 / 正在串门（奶蛙不乱走）
+let visits = null, visiting = false, stg = null;   // 2.0 stg：舞台模式（客人画在本窗口）      // v1.5：奶家人串门导演 / 正在串门（奶蛙不乱走）
 const Aff = window.NaiwaAffection;
 function affValue() { return Aff.clamp(settings && settings.affection ? settings.affection.value : Aff.DEFAULT); }
 function affTier() { return Aff.tier(affValue()); }   // 钩子：后续奶蛙行为按 low / mid / high 分支
@@ -738,11 +739,18 @@ function hitAt(x, y) {
 }
 let plainT = 0;
 function setSolid(v) { if (v !== solid) { solid = v; api.setIgnore(!v); } }
+// 2.0：舞台模式下窗口坐标要先换成奶蛙本体坐标；客人也能点 / 拖
+function lp(e) { return stg && stg.active ? stg.local(e.clientX, e.clientY) : { x: e.clientX, y: e.clientY }; }
+function hitE(e) { const p = lp(e); return hitAt(p.x, p.y); }
+let gdown = null;
+function guestAtE(e) { return stg && stg.active ? stg.guestAt(e.clientX, e.clientY) : null; }
 
 window.addEventListener('mousemove', (e) => {
-  const part = hitAt(e.clientX, e.clientY);
+  const part = hitE(e);
   const overUi = !!(e.target && e.target.closest && e.target.closest('.hit'));
-  setSolid(!!part || overUi || !!drag || !!down);
+  const overGuest = !part && !drag && !down && (gdown || guestAtE(e));
+  if (gdown) { const dx = e.screenX - gdown.lx; if (Math.abs(e.screenX - gdown.sx) > 6) gdown.moved = true; if (gdown.moved && dx) { stg.layer.nudge(gdown.gid, dx); gdown.lx = e.screenX; } }
+  setSolid(!!part || overUi || !!drag || !!down || !!overGuest);
   const now = performance.now();
   if (!solid && now - plainT > 200) { plainT = now; api.plainHover && api.plainHover(); }   // R1
   if (part) {
@@ -753,24 +761,33 @@ window.addEventListener('mousemove', (e) => {
   } else { hoverStart = 0; hoverFired = false; }
   if (down && !drag && !eatMode && Math.hypot(e.screenX - down.sx, e.screenY - down.sy) > 6) beginDrag(down.grab);
 });
-window.addEventListener('mouseleave', () => { hoverStart = 0; if (!drag) setSolid(false); });
+window.addEventListener('mouseleave', () => { hoverStart = 0; gdown = null; if (!drag) setSolid(false); });
 window.addEventListener('mousedown', (e) => {
   if (e.button !== 0) return;
-  const part = hitAt(e.clientX, e.clientY);
-  if (!part) return;
+  const part = hitE(e);
+  if (!part) { const g = guestAtE(e); if (g) gdown = { ...g, sx: e.screenX, lx: e.screenX, moved: false }; return; }
   poke();
-  down = { sx: e.screenX, sy: e.screenY, part, grab: { x: e.clientX / k - STAGE_X, y: e.clientY / k - STAGE_Y } };
+  const p = lp(e);
+  down = { sx: e.screenX, sy: e.screenY, part, grab: { x: p.x / k - STAGE_X, y: p.y / k - STAGE_Y } };
 });
 window.addEventListener('mouseup', (e) => {
   if (e.button !== 0) return;
+  if (gdown) { const g = gdown; gdown = null; if (!g.moved) onGuestClick(g); else if (visits) visits.userMoved(g.gid); return; }
   const d = down; down = null;
   if (drag) return endDrag();
   if (d && !eatMode) onClick(d.part);
 });
 window.addEventListener('contextmenu', (e) => {
-  if (hitAt(e.clientX, e.clientY)) { e.preventDefault(); api.contextMenu(); }
+  if (hitE(e)) { e.preventDefault(); api.contextMenu(); }
+  else { const g = guestAtE(e); if (g) { e.preventDefault(); onGuestClick(g); } }
 });
 
+// 2.0：点客人 → 弹菜单（导演决定有哪些选项）
+function onGuestClick(g) {
+  if (!visits || !g) return;
+  const m = visits.menuFor(g.gid);
+  if (m) api.guestMenu({ gid: g.gid, title: m.title, items: m.items });
+}
 let clickMuteUntil = 0;
 function onClick(part) {
   const now = performance.now();
@@ -1001,26 +1018,36 @@ const ease = (x) => 1 - Math.pow(1 - Math.max(0, Math.min(1, x)), 3);
 const lerp = (a, b, u) => a + (b - a) * u;
 const INK = '#3A3418';
 
+// 2.0 投喂动画（r = 主进程的饱食度结算；null = 旧版 / 出错，照常吃）
+function feedAnim(food, r, opt = {}) {
+  if (eatMode || drag) return;
+  if (r && r.refused) return play('sideEye', { say: line('feed:full') || pick(['饱了。', '……不吃。', '肚子说不要。']) });
+  const F = M.actions.feed;
+  const tMouth = F.mouthFrame / FPS, m = { x: F.mouth[0], y: F.mouth[1] };
+  const from = opt.from === 'left' ? { x: 14, y: 60 } : opt.from === 'right' ? { x: SW - 14, y: 60 } : { x: SW - 18, y: -10 };
+  addProp(tMouth + 0.05, (c, t) => {
+    const u = ease(t / tMouth);
+    const x = lerp(from.x, m.x, u), y = lerp(from.y, m.y, u) - Math.sin(u * Math.PI) * 60;
+    drawFood(c, food, x, y, 1.5 - 0.8 * u, t * 7);
+  });
+  addProp(2.2, (c, t) => drawHearts(c, BX, 70, t), tMouth + 0.6);
+  const was = r ? r.value - r.gained : 50;
+  const says = r && r.level === 'full' ? ['……饱了。', '撑。', '肚子圆了。'] : was < 35 ? ['饭。终于。', '……活过来了。', '再来。'] : { bottle: ['咕嘟。', '奶。'], cookie: ['咔嚓。', '还有吗。'], melon: ['西瓜。好。', '籽也吃了。'] }[food];
+  start({ name: 'feed', say: says, sayChance: 1, sayAt: tMouth + 0.9, onEnd: () => idle() });
+}
 function interact(name, opt = {}) {
   if (eatMode || drag) return;
   poke();
   if (resting) return wakeUp(() => interact(name, opt), { startle: true });
   hideBubble(); props = [];
   if (debug) console.log('[interact]', name, opt.food || '');
-  { const ev = { feed: 'feed', punch: 'punch', pat: 'pat', tickle: 'tickle', photo: 'photo' }[name]; if (ev) api.affect(ev); }
+  { const ev = { punch: 'punch', pat: 'pat', tickle: 'tickle', photo: 'photo' }[name]; if (ev) api.affect(ev); }
   const F = M.actions.feed;
   switch (name) {
-    case 'feed': {
+    case 'feed': {   // 2.0：先问主进程饱食度（太饱就不吃），再播
       const food = opt.food && opt.food !== 'random' ? opt.food : pick(['bottle', 'cookie', 'melon']);
-      const tMouth = F.mouthFrame / FPS, m = { x: F.mouth[0], y: F.mouth[1] };
-      const from = { x: SW - 18, y: -10 };
-      addProp(tMouth + 0.05, (c, t) => {
-        const u = ease(t / tMouth);
-        const x = lerp(from.x, m.x, u), y = lerp(from.y, m.y, u) - Math.sin(u * Math.PI) * 60;
-        drawFood(c, food, x, y, 1.5 - 0.8 * u, t * 7);
-      });
-      addProp(2.2, (c, t) => drawHearts(c, BX, 70, t), tMouth + 0.6);
-      start({ name: 'feed', say: { bottle: ['咕嘟。', '奶。'], cookie: ['咔嚓。', '还有吗。'], melon: ['西瓜。好。', '籽也吃了。'] }[food], sayChance: 1, sayAt: tMouth + 0.9, onEnd: () => idle() });
+      const go = (r) => feedAnim(food, r, opt);
+      if (api.feed) api.feed({ food, by: opt.by || null }).then(go, () => go(null)); else go(null);
       break;
     }
     case 'punch': {
@@ -1459,6 +1486,7 @@ function draw(now) {
 let last = performance.now(), lastSlow = 0;
 function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  if (stg) stg.apply();
   if (!frozen && current) {
     let ended = false;
     const me = current;
@@ -1565,17 +1593,25 @@ api.onShot(async (cmd) => {
     if (c.drag || (!current || (!['walk', 'runFall', 'fall', 'land', 'umbOpen', 'umbFloat', 'umbLand', 'sleepShift'].includes(current.name) && !eatMode))) { win.x = c.wx; win.y = c.wy; }
   });
   api.onInteract((a) => interact(a.name, a));
+  stg = createStage({ api, debug, win: () => win, k: () => k });
+  window.__stage = stg;
   visits = createVisits({
-    api, debug, k: () => k, wa: () => wa, frogX: () => win.x + sx(BX), footY: () => win.y + sy(BY), stripTop: () => win.y + win.height - 520 * k,
+    api: { ...stg.guestApi }, debug, k: () => k, wa: () => wa, frogX: () => win.x + sx(BX), footY: () => win.y + sy(BY), stripTop: () => win.y + win.height - 520 * k,
     cursor: () => (cursor && cursor.cx > -9000 ? cursor : null), settings: () => settings, affValue,
+    guestPos: (gid) => stg.layer.posOf(gid),
     idleish, eatMode: () => eatMode, resting: () => resting,
     setVisiting: (v) => { visiting = v; if (v) { poke(); dirty = true; } },
     frogSay: (t, ms) => say(t, ms || 2000, { force: true }),
     frogPlay: (n, o) => play(n, o || {}),
     affect: (e) => api.affect(e),
     weaponSeq: (init.weaponSeq || '').split(',').filter(Boolean), duoSeq: (init.duoSeq || '').split(',').filter(Boolean),
+    frogFeed: (o) => interact('feed', o || {}),
     frogCover: (ms) => { coverFrom = performance.now(); coverUntil = coverFrom + ms; dirty = true; },
   });
+  api.onAchv && api.onAchv((list) => {   // 2.0 成就解锁：奶蛙平淡地报一声
+    (list || []).forEach((a, i) => setTimeout(() => say(`……得了个东西。\n「${a.name}」`, 3200, { force: true }), 1600 + i * 3600));
+  });
+  api.onGuestChoose && api.onGuestChoose((c) => { if (c && visits) visits.choose(c.gid, c.act); });
   api.onEdge && api.onEdge(onEdge);
   if (init.edge) onEdge({ ...init.edge, enter: true, restore: true });
   api.onVisit && api.onVisit(async (a) => {
@@ -1592,6 +1628,15 @@ api.onShot(async (cmd) => {
     if (t.endsWith('+')) { o.intimate = true; o.weapons = true; } if (t.endsWith('!')) o.avenge = true;
     visits.begin(kind, o);
   }, 4000);
+  if (init.guestClickTest) setTimeout(() => {   // 调试：真的在客人身上按一下（走完整的命中 → 菜单链路）
+    const g = [...stg.layer.guests.keys()][0], p = g && stg.layer.posOf(g); if (!p) return console.log('[guestclick] nobody');
+    const r = { x: p.x - (win.x - stg.off().x), y: p.foot - 110 * k - (win.y - stg.off().y) };
+    console.log('[guestclick]', g, Math.round(r.x), Math.round(r.y), JSON.stringify(stg.guestAt(r.x, r.y)));
+    for (const t of ['mousedown', 'mouseup']) window.dispatchEvent(new MouseEvent(t, { clientX: r.x, clientY: r.y, screenX: r.x, screenY: r.y, button: 0, bubbles: true }));
+  }, init.guestClickTest * 1000);
+  if (init.guestPlayTest) init.guestPlayTest.split(',').filter(Boolean).forEach((q, i) => setTimeout(() => {   // 调试：g_pig:play:hi5,g_pig:clip:laugh,…（每 7 秒点一个）
+    const m = /^([^:]+):(.+)$/.exec(q); if (m && visits) { if (debug) console.log('[guestplay]', q); visits.choose(m[1], m[2]); }
+  }, (init.guestPlayAt || 12000) + i * 7000));
   api.onReset && api.onReset(() => { // 窗口被隐藏 / 重新显示后：丢掉残留的按下 / 拖拽状态，重新判定点穿
     down = null; if (drag) { drag = null; api.dragEnd(); }
     solid = false; api.setIgnore(true); dirty = true;
@@ -1604,7 +1649,7 @@ api.onShot(async (cmd) => {
     fakeDrag() { const h = this.hitCenter(); const mk = (t, dx) => new MouseEvent(t, { clientX: h.x + dx, clientY: h.y, screenX: 500 + dx, screenY: 500, button: 0, bubbles: true });
       window.dispatchEvent(mk('mousedown', 0)); window.dispatchEvent(mk('mousemove', 30)); const began = !!drag; window.dispatchEvent(mk('mouseup', 30)); return began; },
   };
-  api.onDrop && api.onDrop(({ paths, x, y }) => dropFlow(paths, { x, y }));
+  api.onDrop && api.onDrop(({ paths, x, y }) => { const p = stg && stg.active ? stg.local(x, y) : { x, y }; dropFlow(paths, p); });
   api.onDragState && api.onDragState((on) => { document.body.classList.toggle('dropover', !!on); });
   api.onBelly && api.onBelly((b) => {
     const prev = bellyLevel;

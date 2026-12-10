@@ -56,3 +56,17 @@ body.shot { background: radial-gradient(120% 90% at 50% 20%, #fbf3dc 0%, #efe3c2
 #bubbleText { white-space: pre-wrap; word-break: break-all; }
 
 body.dropover #c { filter: drop-shadow(0 0 10px rgba(255,200,60,.95)); }
+/* 2.0 舞台模式：客人画在同一个窗口里（#gc 在奶蛙后面） */
+#gc { position: absolute; left: 0; top: 0; display: block; pointer-events: none; z-index: 1; }
+#gbubbles { position: absolute; inset: 0; pointer-events: none; z-index: 2; }
+#gbubbles .b { position: absolute; left: 0; top: 0; max-width: calc(230px * var(--k)); min-width: calc(40px * var(--k)); white-space: pre-wrap; word-break: break-all;
+  background: var(--paper, #FFF8E2); color: #3A3418; border: calc(2px * var(--k)) solid var(--ink, #3A3418);
+  border-radius: calc(14px * var(--k)); padding: calc(6px * var(--k)) calc(11px * var(--k));
+  font-size: calc(15px * var(--k)); font-weight: 700; line-height: 1.35; letter-spacing: 0.02em;
+  box-shadow: calc(3px * var(--k)) calc(3px * var(--k)) 0 rgba(58,52,24,0.8); animation: gpop 160ms ease-out; }
+#gbubbles .b::after { content: ""; position: absolute; left: var(--tail, 50%); bottom: calc(-9px * var(--k)); width: calc(12px * var(--k)); height: calc(12px * var(--k));
+  background: var(--paper, #FFF8E2); border-right: calc(2px * var(--k)) solid var(--ink, #3A3418); border-bottom: calc(2px * var(--k)) solid var(--ink, #3A3418);
+  transform: translateX(-50%) rotate(45deg); }
+@keyframes gpop { from { opacity: 0; scale: 0.85; } to { opacity: 1; scale: 1; } }
+@media (prefers-reduced-motion: reduce) { #gbubbles .b { animation: none; } }
+body.staged #stage { inset: auto; left: 0; top: 0; z-index: 5; }

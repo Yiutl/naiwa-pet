@@ -1,25 +1,29 @@
-// 奶家人 guest 渲染进程：逐帧精灵 + 气泡 + 少量特效。所有坐标都是屏幕 DIP，进来时减去条窗口的 x。
+// 奶家人客人层（2.0：画在奶蛙自己的窗口里，不再单开窗口）。所有坐标都是屏幕 DIP，进来时减去舞台矩形的 x / y。
+// window.NaiwaGuestStage.create({ canvas, bubbles, emit }) → { init, cmd, hit, setOpts, ... }
 (function () {
   'use strict';
-  const api = window.guestApi;
-  const cv = document.getElementById('c'), ctx = cv.getContext('2d');
-  const bubblesEl = document.getElementById('bubbles');
-  let chars = {}, k = 1, rect = { x: 0, y: 0, width: 800, height: 520 }, debug = false;
+  function create(opts) {
+  const api = { event: (d) => { try { opts.emit(d); } catch (e) { console.error(e); } } };
+  const cv = opts.canvas, ctx = cv.getContext('2d', { willReadFrequently: true });
+  const bubblesEl = opts.bubbles;
+  let chars = {}, k = 1, kp = 1, alpha = 1, rect = { x: 0, y: 0, width: 800, height: 520 }, debug = false, running = false;
+  const user = new Map();           // gid -> { dx }：用户拖过的客人（相对导演给的位置的偏移）
   const sheets = {};                 // cid -> { file -> HTMLImageElement }
   const guests = new Map();          // gid -> guest
   let fxs = [];
   const FPS = 12;
   const FADE = 0.14;
   const now = () => performance.now() / 1000;
-  const FOOT = () => rect.height - 12 * k;
+  const FOOT = () => rect.height - 12 * kp;
   const lx = (x) => x - rect.x;
+  const gx = (g) => g.x + (user.get(g.gid) || 0);   // 画的位置 = 导演位置 + 用户拖的偏移
 
   function fit() {
     const dpr = window.devicePixelRatio || 1;
     const w = Math.round(rect.width * dpr), h = Math.round(rect.height * dpr);
     if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
     cv.style.width = rect.width + 'px'; cv.style.height = rect.height + 'px';
-    document.documentElement.style.setProperty('--k', k);
+    bubblesEl.style.setProperty('--k', k);
     return dpr;
   }
 
@@ -47,15 +51,15 @@
     if (loop) i = ((i % n) + n) % n; else i = Math.min(n - 1, i);
     return a.seq[i];
   }
-  function drawSprite(g, clip, t, alpha) {
+  function drawSprite(g, clip, t, a0) {
     const c = chars[g.cid], a = c.sprites.actions[clip], K = c.sprites.sheetScale;
     const im = sheets[g.cid] && sheets[g.cid][a.file]; if (!im || !im.complete || !im.naturalWidth) return;
     const cell = frameOf(g, clip, t);
     const sx = (cell % a.cols) * a.fw, sy = Math.floor(cell / a.cols) * a.fh;
     const [BX, BY] = c.sprites.baseline;
     ctx.save();
-    ctx.globalAlpha = alpha;
-    ctx.translate(lx(g.x), FOOT());
+    ctx.globalAlpha = a0 * alpha;
+    ctx.translate(lx(gx(g)), FOOT());
     if (g.lean) { ctx.translate((g.lean.dx || 0) * g.face * k, 0); ctx.rotate((g.lean.angle || 0) * g.face); }
     ctx.scale(g.face * k * (g.sq ? g.sq.x : 1), k * (g.sq ? g.sq.y : 1));
     ctx.drawImage(im, sx, sy, a.fw, a.fh, a.ox / K - BX, a.oy / K - BY, a.fw / K, a.fh / K);
@@ -144,6 +148,26 @@
       ctx.restore();
     }
   }
+  function stars(x, y, u) {            // 2.0 击掌：小星星往外蹦
+    for (let i = 0; i < 6; i++) {
+      const an = -Math.PI / 2 + (i - 2.5) * 0.55, r = (14 + 46 * (1 - Math.pow(1 - u, 2))) * k;
+      const px = x + Math.cos(an) * r, py = y + Math.sin(an) * r + u * u * 20 * k, s = (1 - u * 0.6) * k * 6;
+      ctx.save(); ctx.translate(px, py); ctx.rotate(u * 4 + i); ctx.globalAlpha = Math.max(0, 1 - u * 1.1);
+      ctx.fillStyle = i % 2 ? '#FFD23F' : '#FFF3A8'; ctx.strokeStyle = '#3A3418'; ctx.lineWidth = 1.2 * k;
+      ctx.beginPath(); for (let j = 0; j < 10; j++) { const rr = j % 2 ? s * 0.45 : s, a = j * Math.PI / 5; j ? ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr) : ctx.moveTo(Math.cos(a) * rr, Math.sin(a) * rr); }
+      ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.restore();
+    }
+  }
+  function zzz(x, y, u) {              // 2.0 一起趴：Zzz 往上飘
+    ctx.save(); ctx.fillStyle = '#3A3418'; ctx.textAlign = 'center';
+    for (let i = 0; i < 3; i++) {
+      const uu = (u * 1.4 - i * 0.22); if (uu < 0 || uu > 1) continue;
+      ctx.globalAlpha = Math.min(1, (1 - uu) * 2.2);
+      ctx.font = `700 ${Math.round((11 + i * 4) * k)}px sans-serif`;
+      ctx.fillText('Z', x + (i * 10 + Math.sin(uu * 5) * 4) * k, y - uu * 50 * k - i * 8 * k);
+    }
+    ctx.restore();
+  }
   function sweat(x, y, u) {
     ctx.save(); ctx.translate(x, y + u * 10 * k); ctx.globalAlpha = Math.min(1, u * 6, (1 - u) * 3);
     ctx.fillStyle = '#9ad7ff'; ctx.strokeStyle = '#3a79a8'; ctx.lineWidth = 1.6; ctx.scale(k, k);
@@ -154,17 +178,17 @@
   function mouthPt(g) {
     const c = chars[g.cid], a = actionOf(g, g.clip) || {}; const [BX, BY] = c.sprites.baseline;
     const m = a.mouth || (c.sprites.actions.eat && c.sprites.actions.eat.mouth) || (c.sprites.actions.kiss && c.sprites.actions.kiss.mouth) || [BX, BY - c.sprites.stand * 0.8];
-    return { x: g.x + (m[0] - BX) * g.face * k, y: FOOT() + (m[1] - BY) * k };
+    return { x: gx(g) + (m[0] - BX) * g.face * k, y: FOOT() + (m[1] - BY) * k };
   }
   function tipPt(g) {
     const c = chars[g.cid], a = c.sprites.actions.flick || {}; const [BX, BY] = c.sprites.baseline;
     const m = a.tip || [BX + 90, BY - c.sprites.stand * 0.8];
-    return { x: g.x + (m[0] - BX) * g.face * k, y: FOOT() + (m[1] - BY) * k };
+    return { x: gx(g) + (m[0] - BX) * g.face * k, y: FOOT() + (m[1] - BY) * k };
   }
   function ptOfClip(g, clip, pt, fallback) {
     const c = chars[g.cid], a = c.sprites.actions[clip] || {}; const [BX, BY] = c.sprites.baseline;
     const m = a[pt] || fallback || [BX + 90, BY - c.sprites.stand * 0.6];
-    return { x: g.x + (m[0] - BX) * g.face * k, y: FOOT() + (m[1] - BY) * k };
+    return { x: gx(g) + (m[0] - BX) * g.face * k, y: FOOT() + (m[1] - BY) * k };
   }
   function headY(g) {
     const c = chars[g.cid], a = actionOf(g, g.clip); const [, BY] = c.sprites.baseline;
@@ -180,7 +204,7 @@
       if (!g.bubs) continue;
       for (const b of g.bubs.values()) {
         const el = b.el, bw = el.offsetWidth, bh = el.offsetHeight;
-        const hx = lx(g.x) + (b.dx || 0) * k * g.face;
+        const hx = lx(gx(g)) + (b.dx || 0) * k * g.face;
         items.push({ b, w: bw, h: bh, hx, x: hx - bw / 2, y: headY(g) - bh - 12 * k, born: b.born || 0 });
       }
     }
@@ -232,23 +256,25 @@
       layoutBubbles();
       for (const f of fxs) drawFx(f, t);
     }
-    requestAnimationFrame(frame);
+    if (running) requestAnimationFrame(frame); else { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, cv.width, cv.height); }
   }
   function drawFx(f, t) {
     const u = (t - f.t0 - (f.delay || 0)) / f.dur; if (u < 0) return;
     const g = f.gid ? guests.get(f.gid) : null;
     if (f.kind === 'hearts') {
-      const src = g ? mouthPt(g) : { x: f.x, y: f.y };
+      const src = g ? mouthPt(g) : { x: f.x, y: f.y - rect.y };
+      const tx0 = f.toX != null ? f.toX : src.x + (g ? g.face : 1) * 120 * k;
+      src.x = lx(src.x);
       for (let i = 0; i < f.n; i++) {
         const uu = (u * 1.3 - i * 0.12); if (uu < 0 || uu > 1) continue;
-        const tx = f.toX != null ? f.toX : src.x + g.face * 120 * k;
+        const tx = lx(tx0);
         const x = src.x + (tx - src.x) * uu + Math.sin((uu + i) * 6) * 8 * k, y = src.y - uu * 90 * k - Math.sin(uu * Math.PI) * 24 * k;
         heart(x, y, (0.9 + 0.3 * (i % 2)) * k, Math.min(1, (1 - uu) * 2.5));
       }
-    } else if (f.kind === 'sweat' && g) { const m = mouthPt(g); sweat(g.x + 34 * k * g.face, headY(g) + 26 * k, u); void m; }
+    } else if (f.kind === 'sweat' && g) { const m = mouthPt(g); sweat(lx(gx(g)) + 34 * k * g.face, headY(g) + 26 * k, u); void m; }
     else if (f.kind === 'file' && g) { // 文件飞进嘴里
       const m = mouthPt(g), uu = Math.min(1, u / 0.8), e = 1 - Math.pow(1 - uu, 3);
-      const x = f.fromX + (m.x - f.fromX) * e, y = f.fromY + (m.y - f.fromY) * e - Math.sin(e * Math.PI) * 50 * k;
+      const fx0 = lx(f.fromX), fy0 = f.fromY - rect.y, x = fx0 + (lx(m.x) - fx0) * e, y = fy0 + (m.y - fy0) * e - Math.sin(e * Math.PI) * 50 * k;
       if (u < 0.85) doc(x, y, (1.3 - 0.9 * e) * k, e * 9, 1);
     } else if (f.kind === 'ghost') {
       // 光标先在原地抖一下（被盯上；武器攻击时画个红色准星），再被打飞：沿 dir 方向飞出并旋转、变小、淡出。真实鼠标一动不动。
@@ -271,6 +297,8 @@
     else if (f.kind === 'boom') boom(lx(f.x), f.y - rect.y, Math.min(1, u), f.size || 1);
     else if (f.kind === 'smoke') smoke(lx(f.x), f.y - rect.y, Math.min(1, u), f.dir || 1);
     else if (f.kind === 'proj') proj(f, Math.min(1, u));
+    else if (f.kind === 'stars') stars(lx(f.x), f.y - rect.y, Math.min(1, u));
+    else if (f.kind === 'zzz' && g) zzz(lx(gx(g)) + 30 * k * g.face, headY(g) + 10 * k, u);
     else if (f.kind === 'ghostline') { /* 预留 */ }
   }
 
@@ -297,12 +325,13 @@
     face: (c) => { const g = guests.get(c.gid); if (g) g.face = c.face; },
     walk: (c) => {
       const g = guests.get(c.gid); if (!g) return;
+      if (user.has(g.gid)) { g.x = gx(g); user.delete(g.gid); }
       const st = chars[g.cid].sprites.stand;
       g.walk = { to: c.to, speed: c.speed }; g.face = c.to > g.x ? 1 : -1;
       setClip(g, 'walk', { rate: Math.max(0.6, Math.min(2.2, c.speed / (st * 0.34))) });
       g.stopClip = c.endClip;
     },
-    slide: (c) => { const g = guests.get(c.gid); if (g) g.slide = { from: g.x, to: c.to, dur: c.dur || 0.5, t0: now() }; },
+    slide: (c) => { const g = guests.get(c.gid); if (g && user.has(g.gid)) { g.x = gx(g); user.delete(g.gid); } if (g) g.slide = { from: g.x, to: c.to, dur: c.dur || 0.5, t0: now() }; },
     say: (c) => { const g = guests.get(c.gid); if (g) say(g, c.text, c.ms == null ? 2200 : c.ms, c); },
     hush: (c) => { const g = guests.get(c.gid); if (g) hushAll(g); },
     lean: (c) => { const g = guests.get(c.gid); if (g) g.lean = c.angle || c.dx ? { angle: c.angle || 0, dx: c.dx || 0 } : null; },
@@ -318,15 +347,42 @@
       fxs.push(f);
     },
     remove: (c) => { const g = guests.get(c.gid); if (!g) return; hushAll(g); guests.delete(c.gid); if (c.fade) { g.fadeOut = { t0: now(), dur: c.fade }; g.frozen = true; ghosts.add(g); } },
-    clear: () => { for (const g of guests.values()) hushAll(g); guests.clear(); ghosts.clear(); fxs = []; frogBub = null; },
+    clear: () => { for (const g of guests.values()) hushAll(g); guests.clear(); ghosts.clear(); fxs = []; frogBub = null; user.clear(); },
     frogBub: (c) => { frogBub = c.r || null; },
   };
-  api.onInit((d) => {
-    chars = {}; for (const c of d.chars) chars[c.id] = c;
-    k = d.k || 1; rect = d.rect; debug = !!d.debug; fit();
-    api.onCmd((c) => { try { const r = OPS[c.op] && OPS[c.op](c); if (r && r.catch) r.catch((e) => console.error(e)); } catch (e) { console.error('op', c.op, e); } });
-    api.ready();
-    requestAnimationFrame(frame);
-  });
-  window.__guest = { guests, get fxs() { return fxs; } };
+  function cmd(c) { try { const r = OPS[c.op] && OPS[c.op](c); if (r && r.catch) r.catch((e) => console.error(e)); } catch (e) { console.error('op', c.op, e); } }
+  /** 舞台打开 / 换矩形：d = { chars, k(奶蛙), gk(客人大小倍数), alpha, rect, debug } */
+  function init(d) {
+    if (d.chars) { chars = {}; for (const c of d.chars) chars[c.id] = c; }
+    setOpts(d); rect = d.rect || rect; debug = !!d.debug; fit();
+    cv.hidden = false; bubblesEl.hidden = false;
+    if (!running) { running = true; last = now(); requestAnimationFrame(frame); }
+  }
+  function setOpts(d) {
+    if (d.k) kp = d.k;
+    k = kp * Math.max(0.6, Math.min(1.6, d.gk || 1));
+    if (d.alpha != null) alpha = Math.max(0.2, Math.min(1, d.alpha));
+  }
+  function stop() { cmd({ op: 'clear' }); running = false; cv.hidden = true; bubblesEl.hidden = true; }
+  /** 屏幕坐标 (x, y) 上是哪个客人（画布 alpha + 包围盒），没有就 null */
+  function hit(x, y) {
+    if (!running || !guests.size) return null;
+    const px = x - rect.x, py = y - rect.y;
+    if (px < 0 || py < 0 || px >= rect.width || py >= rect.height) return null;
+    const dpr = window.devicePixelRatio || 1;
+    const a = ctx.getImageData(Math.floor(px * dpr), Math.floor(py * dpr), 1, 1).data[3];
+    if (a < 40) return null;
+    let best = null, bd = 1e9;
+    for (const g of guests.values()) {
+      const c = chars[g.cid], st = c.sprites.stand * k, half = st * 0.42, cx = lx(gx(g));
+      if (px < cx - half || px > cx + half || py < FOOT() - st * 1.15 || py > FOOT() + 8 * k) continue;
+      const d = Math.abs(px - cx) - (g.z || 0) * 0.01; if (d < bd) { bd = d; best = g; }
+    }
+    return best ? { gid: best.gid, cid: best.cid } : null;
+  }
+  function nudge(gid, dx) { const g = guests.get(gid); if (!g) return; const v = (user.get(gid) || 0) + dx, lim = rect.width; user.set(gid, Math.max(-lim, Math.min(lim, v))); }
+  function posOf(gid) { const g = guests.get(gid); return g ? { x: gx(g), foot: rect.y + FOOT(), face: g.face, cid: g.cid } : null; }
+  return { init, cmd, setOpts, stop, hit, nudge, posOf, get running() { return running; }, guests, get fxs() { return fxs; } };
+  }
+  window.NaiwaGuestStage = { create };
 })();

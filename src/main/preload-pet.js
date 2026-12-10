@@ -42,9 +42,13 @@ contextBridge.exposeInMainWorld('naiwa', {
   onClock: on('clock'),
   onShot: on('shot:cmd'),
   chars: () => ipcRenderer.invoke('chars:get'),
-  guest: (c) => ipcRenderer.send('guest:cmd', c),
-  onGuestEvent: on('guest:event'),
-  onGuestAbort: on('guest:abort'),
+  stage: (v) => ipcRenderer.invoke('pet:stage', !!v),      // 2.0 舞台模式：开 → { rect, off, gk, alpha } | null
+  onStage: on('pet:stage'),                                 // 主进程强制收场（拖拽 / 隐藏 / 换屏 / 改大小）
+  onStageOpts: on('pet:stageOpts'),
+  guestMenu: (g) => ipcRenderer.send('guest:menu', g),      // 点了客人 → 主进程弹菜单
+  onGuestChoose: on('guest:choose'),
+  feed: (o) => ipcRenderer.invoke('pet:feed', o),           // 2.0 投喂 → { refused, gained, value, level }
+  onAchv: on('pet:achv'),
   onVisit: on('pet:visit'),
   onEdge: on('pet:edge'),
   affect: (ev) => ipcRenderer.send('aff:event', ev),

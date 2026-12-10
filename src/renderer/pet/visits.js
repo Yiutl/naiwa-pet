@@ -1,6 +1,7 @@
 // 奶家人串门导演：谁来、从哪边来、怎么和奶蛙互动、怎么走。
-// 通过 window.naiwa 的 guest* IPC 指挥 guest 条窗口里的渲染进程；奶蛙本体的动作由 pet.js 经 hooks 提供。
-const V = window.NaiwaVisit, Aff = window.NaiwaAffection, Chars = window.NaiwaCharacters;
+// 2.0：gcmd 直接交给本窗口里的客人层（stage.js，舞台模式）；奶蛙本体的动作由 pet.js 经 hooks 提供。
+// 2.0：点客人可以接管来访 —— 选动作 / 和奶蛙的互动（GP = shared/guestplay.js），没人点了就自己走。
+const V = window.NaiwaVisit, Aff = window.NaiwaAffection, Chars = window.NaiwaCharacters, GP = window.NaiwaGuestPlay;
 const ABORT = Symbol('abort');
 /** R5：大锤冲击波打在哪儿：'cursor' = 幽灵光标处（默认，1.7.0 起）；'ground' = 光标正下方的地面 */
 export const SHOCK_AT = 'cursor';
@@ -18,7 +19,12 @@ export function createVisits(h) {
   });
   api.onGuestAbort(() => abort('display'));
 
-  const gcmd = (c) => api.guest(c);
+  const present = new Map();   // 2.0：在场的客人 gid → cid
+  const gcmd = (c) => {
+    if (c.op === 'spawn') present.set(c.gid, c.cid); else if (c.op === 'remove') present.delete(c.gid); else if (c.op === 'clear') present.clear();
+    api.guest(c);
+  };
+  const freqOf = () => { const g = h.settings().guest; return g && g.freq && g.freq !== 'follow' ? g.freq : h.settings().freq; };
   function wait(match, ms) {
     return new Promise((res) => { const w = { match, res, to: setTimeout(() => { waiters = waiters.filter((x) => x !== w); res(null); }, ms) }; waiters.push(w); });
   }
@@ -378,23 +384,185 @@ export function createVisits(h) {
       if (ctx.intimateDone) h.affect('intimate');
       return true;
     } catch (e) {
+      if (e === ABORT && cur && cur.takeReq && !cur.hard) {   // 2.0：用户点了客人 → 接管
+        try { await interactive(L, k); } catch (e2) { if (e2 !== ABORT) console.error('[visit] interactive failed', e2 && e2.message || e2); }
+        return true;
+      }
       if (e !== ABORT) console.error('[visit] failed', e && e.message || e);
       return false;
     } finally {
       await finish();
     }
   }
+
+  // ---------- 2.0 点客人：接管来访 ----------
+  function menuFor(gid) {
+    if (!cur || cur.kind === 'help' || cur.hard) return null;
+    const cid = present.get(gid); const c = cid && chr(cid); if (!c) return null;
+    return { title: c.name || cid, items: GP.menuItems(cid, c.clips) };
+  }
+  function choose(gid, act) {
+    if (!cur || cur.kind === 'help' || cur.hard) return;
+    const cid = present.get(gid); if (!cid) return;
+    const q = GP.parse(act, cid); if (!q) return;
+    const req = { gid, cid, ...q };
+    if (cur.inter) { cur.inter.queue.push(req); if (cur.inter.kick) cur.inter.kick(); return; }
+    if (cur.takeReq) return;
+    log('takeover', gid, act);
+    cur.takeReq = req; cur.aborted = true;   // 让正在跑的剧本停下（不清场）
+    for (const n of cur.naps) { clearTimeout(n.t); n.res(); } cur.naps = [];
+    for (const w of waiters) { clearTimeout(w.to); w.res(null); } waiters = [];
+  }
+  function userMoved(gid) {
+    const cid = present.get(gid); if (!cid || !cur) return;
+    say(gid, cid, 'drag', 1500);
+    if (cur.inter) cur.inter.until = performance.now() + GP.IDLE_MS;
+  }
+  const posOf = (gid) => h.guestPos(gid) || { x: h.frogX() - 150 * h.k(), face: 1 };
+  function faceFrog(gid) { const p = posOf(gid), f = h.frogX() >= p.x ? 1 : -1; gcmd({ op: 'face', gid, face: f }); return f; }
+  /** 走到奶蛙旁边 dist 处（保持在当前这一侧） */
+  async function approach(gid, cid, dist) {
+    const k = h.k(), p = posOf(gid), wa = h.wa(), fx = h.frogX();
+    let side = p.x <= fx ? -1 : 1;
+    let to = fx + side * dist * k;
+    if (to < wa.x + 60 * k || to > wa.x + wa.width - 60 * k) { side = -side; to = fx + side * dist * k; }
+    if (Math.abs(to - p.x) > 4 * k) await walkG(gid, to, chr(cid).visit.speed * 1.4);
+    idleG(gid, cid); return faceFrog(gid);
+  }
+  async function normalize(L, k) {
+    for (const [gid, cid] of [...present]) {
+      gcmd({ op: 'hush', gid }); gcmd({ op: 'freeze', gid, on: false }); gcmd({ op: 'lean', gid, angle: 0, dx: 0 });
+      if (cid === 'couple') {   // 双人精灵 → 拆回奶猪 + 奶桃
+        const p = posOf(gid), x = p.x;
+        gcmd({ op: 'remove', gid, fade: 0.3 });
+        gcmd({ op: 'spawn', gid: 'g_pig', cid: 'naizhu', x: x + L.dir * 40 * k, face: L.dir, clip: 'idle', z: 0, fadeIn: 0.3 });
+        gcmd({ op: 'spawn', gid: 'g_peach', cid: 'naitao', x: x - L.dir * 40 * k, face: L.dir, clip: 'idle', z: 1, fadeIn: 0.3 });
+      } else idleG(gid, cid);
+    }
+    h.frogCover(0);
+    await sleep(380);
+  }
+  async function interactive(L, k) {
+    const c = cur; c.aborted = false; c.naps = [];
+    c.inter = { queue: [c.takeReq], until: 0, kick: null };
+    h.setVisiting(true);
+    await normalize(L, k);
+    c.inter.until = performance.now() + GP.IDLE_MS;
+    for (;;) {
+      chk();
+      const q = c.inter.queue.shift();
+      if (q) {
+        if (q.kind === 'leave') break;
+        if (present.has(q.gid) || q.kind === 'split') { await doAct(q, L, k); chk(); }
+        c.inter.until = performance.now() + GP.IDLE_MS;
+        continue;
+      }
+      if (performance.now() > c.inter.until) break;
+      await new Promise((res) => { const t = setTimeout(res, 400); c.inter.kick = () => { clearTimeout(t); res(); }; c.naps.push({ t, res }); });
+      c.inter.kick = null;
+    }
+    const list = [...present].map(([gid, cid]) => ({ gid, cid }));
+    for (const o of list) { idleG(o.gid, o.cid); say(o.gid, o.cid, 'leave', 1600); }
+    h.frogSay(pick(['……走好。', '慢走。', '嗯。']), 1500);
+    await sleep(1100);
+    await leaveAll(L, k, list);
+  }
+  async function doAct(q, L, k) {
+    const { gid, cid } = q;
+    if (q.kind === 'split') return;
+    if (q.kind === 'clip') {
+      faceFrog(gid);
+      say(gid, cid, chr(cid).lines[q.name] ? q.name : 'chosen', 2200);
+      if (q.name === 'kiss') gcmd({ op: 'fx', kind: 'hearts', gid, n: 5, toX: h.frogX(), delay: 1.2, dur: 1.8 });
+      if (q.name === 'lie' || q.name === 'sassy') { play(gid, cid, q.name, { loop: true }); await sleep(q.name === 'lie' ? 5000 : 3600); }
+      else await playAndWait(gid, cid, q.name);
+      idleG(gid, cid);
+      if (q.name === 'kiss') h.frogPlay('shock', { say: pick(['……？！', '……哦。']) });
+      else if (q.name === 'aura') h.frogPlay('sideEye', { say: pick(['……（往旁边挪了挪）', '……别。']) });
+      else if (Math.random() < 0.5) h.frogPlay(pick(['thumb', 'laugh', 'sideEye']), {});
+      h.affect('guestPlay');
+      return;
+    }
+    await PLAYS[q.name](gid, cid, L, k);
+    if (q.name !== 'feed') h.affect(q.name === 'hug' ? 'hug' : q.name === 'hi5' ? 'hi5' : 'guestPlay');   // 喂食由主进程按饱食度结算
+  }
+  // 和奶蛙的互动（2.0 新增；都是现有精灵 + 特效拼出来的）
+  const PLAYS = {
+    async hi5(gid, cid) {
+      const f = await approach(gid, cid, 92), k = h.k();
+      say(gid, cid, 'hi5', 1600);
+      h.frogPlay('wave', { say: null });
+      play(gid, cid, cid === 'naitao' ? 'bounce' : 'laugh', { loop: false });
+      await sleep(620);
+      const x = h.frogX() - f * 46 * k, y = h.footY() - 150 * k;
+      gcmd({ op: 'fx', kind: 'burst', x, y, dur: 0.45 }); gcmd({ op: 'fx', kind: 'stars', x, y, dur: 0.9 });
+      h.frogSay(pick(['啪。', '……啪。', '嗯，啪。']), 1400);
+      await sleep(1300); idleG(gid, cid);
+    },
+    async hug(gid, cid) {
+      const f = await approach(gid, cid, 64);
+      gcmd({ op: 'lean', gid, angle: 0.13, dx: 6 }); void f;
+      say(gid, cid, 'hug', 2200);
+      gcmd({ op: 'fx', kind: 'hearts', gid, n: 6, toX: h.frogX(), delay: 0.3, dur: 2.0 });
+      h.frogPlay('tiltSmile', { say: pick(['……热。', '贴什么贴。', '……嗯。', '我摆好了。']) });
+      await sleep(2700);
+      gcmd({ op: 'lean', gid, angle: 0, dx: 0 }); idleG(gid, cid);
+    },
+    async feed(gid, cid) {
+      const f = await approach(gid, cid, 96);
+      say(gid, cid, 'feed', 1800);
+      play(gid, cid, cid === 'naitao' ? 'kiss' : 'laugh', { loop: false });
+      await sleep(500);
+      h.frogFeed && h.frogFeed({ food: pick(['cookie', 'melon', 'bottle']), from: f > 0 ? 'left' : 'right', by: cid });
+      await sleep(2600); idleG(gid, cid);
+    },
+    async flick(gid, cid) {
+      const f = await approach(gid, cid, 118), k = h.k();
+      say(gid, cid, 'flickFrog', 1600);
+      const act = clip(cid, 'flick'), hit = mark(cid, act, 'hit', 0.45);
+      const p = playAndWait(gid, cid, 'flick');
+      later(hit, () => { gcmd({ op: 'fx', kind: 'burst', x: h.frogX() - f * 30 * k, y: h.footY() - 175 * k, dur: 0.5 }); h.frogPlay('shock', { say: '……哦。' }); });
+      await p; idleG(gid, cid);
+      await sleep(900);
+      h.frogPlay(Math.random() < 0.5 ? 'angry' : 'sideEye', { say: pick(['……记住了。', '不疼。', '哼。']) });
+      await sleep(1400);
+      say(gid, cid, 'laugh', 1400); await playAndWait(gid, cid, 'laugh'); idleG(gid, cid);
+    },
+    async nap(gid, cid) {
+      await approach(gid, cid, 120);
+      say(gid, cid, 'nap', 2000);
+      play(gid, cid, 'lie', { loop: true });
+      h.frogPlay('chin', { say: pick(['……趴就趴。', '我摆好了。']) });
+      await sleep(3200);
+      gcmd({ op: 'fx', kind: 'zzz', gid, dur: 2.6 });
+      await sleep(2600);
+      idleG(gid, cid); h.frogSay('……起了。', 1400);
+      await sleep(900);
+    },
+    async mabu(gid, cid) {
+      await approach(gid, cid, 130);
+      say(gid, cid, 'mabu', 1600); h.frogPlay('mabu', { say: '比。' });
+      await sleep(400);
+      play(gid, cid, cid === 'sigma' ? 'flex' : 'bounce', { loop: true });
+      gcmd({ op: 'fx', kind: 'sweat', gid, delay: 1.4, dur: 1.6 });
+      await sleep(3200);
+      idleG(gid, cid);
+      if (GP.mabuWin(Math.random, cid === 'sigma')) { say(gid, cid, 'mabuLose', 1800); h.frogPlay('pose', { say: pick(['我赢了。哟齁齁齁', '……我赢了。很正常。']) }); }
+      else { say(gid, cid, 'mabuWin', 1800); h.frogPlay('shrug', { say: pick(['……让你的。', '我腿刚才抽筋了。', '……哦。']) }); }
+      await sleep(2000);
+    },
+  };
   async function finish() {
     const c = cur; cur = null;
     if (c) for (const n of c.naps) clearTimeout(n.t);
     gcmd({ op: 'clear' }); gcmd({ op: 'close' });
     h.setVisiting(false);
-    nextAt = Date.now() + V.nextDelayMs(h.settings().freq, h.affValue());
+    nextAt = Date.now() + V.nextDelayMs(freqOf(), h.affValue());
     log('end');
   }
   function abort(why) {
-    if (!cur || cur.aborted) return;
-    log('abort', why); cur.aborted = true;
+    if (!cur || cur.hard) return;
+    log('abort', why); cur.aborted = true; cur.hard = true;
     for (const n of cur.naps) { clearTimeout(n.t); n.res(); }
     for (const w of waiters) { clearTimeout(w.to); w.res(null); } waiters = [];
   }
@@ -434,7 +602,7 @@ export function createVisits(h) {
 
   /** 每秒调一次：到点了就按亲密度挑人来串门 */
   function tick() {
-    if (!nextAt) nextAt = Date.now() + Math.max(60000, V.nextDelayMs(h.settings().freq, h.affValue()));
+    if (!nextAt) nextAt = Date.now() + Math.max(60000, V.nextDelayMs(freqOf(), h.affValue()));
     if (Date.now() < nextAt) return;
     const ok = V.canStart({ enabled: h.settings().visits !== false, visiting: !!cur, idleish: h.idleish(), hidden: false, eatMode: h.eatMode(), resting: h.resting() });
     if (!ok) return;
@@ -457,5 +625,5 @@ export function createVisits(h) {
     if (key === lastFB) return; lastFB = key;
     gcmd({ op: 'frogBub', r: r || null });
   }
-  return { begin, helpEat, abort, tick, avenge, frogBubble, get visiting() { return !!cur; }, setNext(ms) { nextAt = Date.now() + ms; } };
+  return { begin, helpEat, abort, tick, avenge, frogBubble, menuFor, choose, userMoved, get visiting() { return !!cur; }, get interactive() { return !!(cur && cur.inter); }, setNext(ms) { nextAt = Date.now() + ms; } };
 }

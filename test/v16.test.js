@@ -45,8 +45,9 @@ test('sigma：武器概率：低亲密度多半掏武器，高亲密度很少；
     const s = fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
     assert.ok(!/moveMouse|setCursorPos|mouse_event|SetCursor|robot|nut-js|sendInput/i.test(s), f);
   }
+  // 2.0：不再有单独的客人窗口（舞台模式画在桌宠窗口里，空白处照样逐像素点穿）
   const g = fs.readFileSync(path.join(__dirname, '..', 'src/main/guests.js'), 'utf8');
-  assert.ok(/setIgnoreMouseEvents\(true/.test(g), '条窗口保持点穿，不挡点击');
+  assert.ok(!/BrowserWindow/.test(g) && !fs.existsSync(path.join(__dirname, '..', 'src/main/preload-guest.js')));
 });
 test('亲密度：intimate 小幅加分；设置默认「奶家人亲密互动」开，旧存档自动补上', () => {
   const s = Aff.apply(Aff.init(), 'intimate', Date.now()); assert.strictEqual(s.value, 41);
