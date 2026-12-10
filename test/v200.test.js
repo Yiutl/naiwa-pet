@@ -217,3 +217,42 @@ test('M5 台词：讨饭 / 饿扁 / 蹭蹭 / 求摸 / 红温都有，而且是�
   }
   assert.ok(L.some((l) => l.on === 'hungry' && l.t === '饭呢。'));
 });
+
+// ---------- M6 来访点选 + 新互动 ----------
+const GP = require('../src/shared/guestplay.js');
+test('M6 客人菜单：每个客人有自己的动作 + 和奶蛙的互动 + 送客；双人精灵只能分开 / 送客', () => {
+  const chars = {}; for (const id of ['naizhu', 'naitao', 'sigma']) chars[id] = JSON.parse(read(`src/characters/${id}/character.json`));
+  for (const id of Object.keys(chars)) {
+    const m = GP.menuItems(id, chars[id].clips);
+    const acts = m.flatMap((x) => (x.items ? x.items.map((i) => i.act) : x.act ? [x.act] : []));
+    assert.ok(acts.includes('leave'), id);
+    for (const a of acts) assert.ok(GP.parse(a, id), `${id} ${a}`);
+    for (const [n] of GP.ACTS[id]) assert.ok(chars[id].clips[n], `${id} 没有动作 ${n}`);
+    assert.ok(acts.some((a) => a.startsWith('play:')), id);
+  }
+  assert.deepEqual(GP.menuItems('couple').map((x) => x.act).filter(Boolean), ['split', 'leave']);
+  assert.equal(GP.parse('play:flick', 'naizhu'), null, '奶猪不弹脑门');
+  assert.equal(GP.parse('clip:hammer', 'sigma'), null, '武器不在点选菜单里');
+  assert.equal(GP.parse('rm -rf', 'sigma'), null);
+  assert.ok(Object.keys(GP.PLAYS).length >= 6 && GP.IDLE_MS >= 15000);
+});
+test('M6 新互动台词：每个客人的互动都有自己的台词', () => {
+  for (const [id, keys] of Object.entries({ naizhu: ['chosen', 'hi5', 'hug', 'feed', 'nap', 'drag'], naitao: ['chosen', 'hi5', 'hug', 'feed', 'mabu', 'mabuWin', 'mabuLose', 'drag'], sigma: ['chosen', 'hi5', 'flickFrog', 'mabu', 'mabuWin', 'mabuLose', 'drag'] })) {
+    const c = JSON.parse(read(`src/characters/${id}/character.json`));
+    for (const k of keys) assert.ok(Array.isArray(c.lines[k]) && c.lines[k].length >= 2, `${id}.${k}`);
+  }
+});
+test('M6 接管：点了客人 → 剧本停下不清场 → 归位（拆双人、解冻、不靠）→ 按点的做 → 没人点 20 秒后自己走', () => {
+  const v = visits();
+  assert.ok(/function choose\(gid, act\)/.test(v) && /cur\.takeReq = req; cur\.aborted = true;/.test(v));
+  assert.ok(/e === ABORT && cur && cur\.takeReq && !cur\.hard/.test(v) && /await interactive\(L, k\)/.test(v));
+  assert.ok(/async function normalize\(L, k\)/.test(v) && /cid === 'couple'/.test(v) && /op: 'freeze', gid, on: false/.test(v));
+  assert.ok(/performance\.now\(\) > c\.inter\.until/.test(v) && /GP\.IDLE_MS/.test(v));
+  assert.ok(/cur\.hard = true/.test(v), '拖拽 / 隐藏这类硬中止不会被接管吞掉');
+  for (const n of Object.keys(GP.PLAYS)) assert.ok(new RegExp(`async ${n}\\(gid, cid`).test(v), n);
+  assert.ok(/h\.frogFeed && h\.frogFeed\(\{ food: pick/.test(v), '客人喂奶蛙也走饱食度');
+  assert.ok(/if \(q\.name !== 'feed'\) h\.affect/.test(v), '喂食不重复加亲密度');
+  const g = read('src/renderer/guest/guest.js'); assert.ok(/kind === 'stars'/.test(g) && /kind === 'zzz'/.test(g));
+  const p = pet(); assert.ok(/function onGuestClick\(g\)/.test(p) && /visits\.menuFor\(g\.gid\)/.test(p) && /api\.onGuestChoose/.test(p));
+  const m = main(); assert.ok(/function guestMenu\(g\)/.test(m) && /sendPet\('guest:choose'/.test(m));
+});

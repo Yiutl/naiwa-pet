@@ -529,7 +529,7 @@ export function createVisits(h) {
       say(gid, cid, 'laugh', 1400); await playAndWait(gid, cid, 'laugh'); idleG(gid, cid);
     },
     async nap(gid, cid) {
-      await approach(gid, cid, 120);
+      await approach(gid, cid, 175);   // 趴下的身子是横的，离远一点
       say(gid, cid, 'nap', 2000);
       play(gid, cid, 'lie', { loop: true });
       h.frogPlay('chin', { say: pick(['……趴就趴。', '我摆好了。']) });
