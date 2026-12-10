@@ -1,7 +1,7 @@
 {
   "name": "naiwa-pet",
   "productName": "NaiwaPet",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "奶蛙桌宠",
   "author": "Valthoniss",
   "main": "src/main/main.js",

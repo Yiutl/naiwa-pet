@@ -247,3 +247,28 @@ test('衣服：西装 / 老广进衣柜（托盘菜单、面板）；换上会�
   const html = read('src/renderer/panel/index.html');
   assert.ok(html.includes('value="suit"') && html.includes('value="laoguang"'));
 });
+
+test('高清包升级：userData 里是旧包（没有 2.1 新动作）+ 有 2.1 的 zip → 解压换新；同一个旧 zip 不会每次启动重解', () => {
+  const os = require('os'), fs = require('fs'), path = require('path'), { execFileSync } = require('child_process');
+  const Hd = require('../src/main/hd-sprites');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'naiwa-hd21-'));
+  const mk = (root, files) => { for (const f of files) { fs.mkdirSync(path.dirname(path.join(root, f)), { recursive: true }); fs.writeFileSync(path.join(root, f), 'x'); } };
+  const app = { getPath: (n) => (n === 'exe' ? path.join(dir, 'app', 'NaiwaPet.exe') : dir) };
+  mk(path.join(dir, 'sprites-hd'), ['pet/2x/idle.webp']);                       // 2.0 的旧包
+  const prevCwd = process.cwd(); process.chdir(dir);
+  try {
+    assert.equal(Hd.maybeInstall(app), path.resolve(dir, 'sprites-hd'), '没有 zip → 继续用旧包');
+    assert.equal(Hd.isFresh(path.join(dir, 'sprites-hd')), false);
+    const src = path.join(dir, 'zsrc'); mk(path.join(src, 'sprites-hd'), ['pet/2x/idle.webp', 'pet/2x/pushup.webp']);
+    execFileSync('python3', ['-c', 'import shutil,sys; shutil.make_archive(sys.argv[1], "zip", sys.argv[2], "sprites-hd")', path.join(dir, 'NaiwaPet-HD-Sprites-2.1.0'), src]);
+    const r = Hd.maybeInstall(app);
+    assert.equal(r, path.join(dir, 'sprites-hd'));
+    assert.ok(Hd.isFresh(r), '解压后是新包');
+    // 旧 zip 场景：签名一致就不重解
+    fs.rmSync(path.join(dir, 'sprites-hd', 'pet', '2x', 'pushup.webp'));
+    const t0 = fs.statSync(path.join(dir, 'sprites-hd', 'pet', '2x', 'idle.webp')).mtimeMs;
+    assert.equal(Hd.maybeInstall(app), path.resolve(dir, 'sprites-hd'));
+    assert.ok(!Hd.isFresh(path.join(dir, 'sprites-hd')), '同一个 zip 已解过 → 不再重解');
+    assert.equal(fs.statSync(path.join(dir, 'sprites-hd', 'pet', '2x', 'idle.webp')).mtimeMs, t0);
+  } finally { process.chdir(prevCwd); fs.rmSync(dir, { recursive: true, force: true }); }
+});

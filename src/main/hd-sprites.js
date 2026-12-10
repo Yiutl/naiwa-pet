@@ -109,29 +109,45 @@ function copyDir(src, dst) {
   }
 }
 
+// 2.1：旧版高清包（没有 2.1 新动作）算「旧包」。有更新的 zip 就重新解压换掉；
+// 没有就继续用旧包，缺的新动作由 bundledFallback 用安装包里的压缩版顶上。
+const FRESH = ['pet', '2x', 'pushup.webp'];
+function isFresh(root) { return !!root && exists(path.join(root, ...FRESH)); }
+function zipSig(z) { try { const st = fs.statSync(z); return path.basename(z) + ':' + st.size; } catch (_) { return ''; } }
+
 function maybeInstall(app) {
-  let root = findHdRoot(app);
-  if (root) return root;
-  const zips = findHdZips(app);
-  if (!zips.length) return null;
-  const staging = path.join(app.getPath('userData'), 'sprites-hd-extract');
+  const roots = [];
+  for (const d of candidateDirs(app)) { const u = unwrap(d); if (u) roots.push(path.resolve(u)); }
+  const fresh = roots.find(isFresh);
+  if (fresh) return fresh;
+  const stale = roots[0] || null;
+  const zips = findHdZips(app).sort((a, b) => path.basename(b).localeCompare(path.basename(a), 'en', { numeric: true }));
+  if (!zips.length) return stale;
+  const ud = app.getPath('userData');
+  const sigFile = path.join(ud, 'sprites-hd-extract.sig');
+  let lastSig = '';
+  try { lastSig = fs.readFileSync(sigFile, 'utf8'); } catch (_) { /* */ }
+  if (stale && lastSig === zipSig(zips[0])) return stale;   // 这个 zip 已经解过了（它本身就是旧包），别每次启动都解
+  const staging = path.join(ud, 'sprites-hd-extract');
   try {
     fs.rmSync(staging, { recursive: true, force: true });
     extractZip(zips[0], staging);
-    root = unwrap(staging);
-    if (!root) { console.warn('[naiwa] HD zip had no sprites-hd:', zips[0]); return null; }
-    const final = path.join(app.getPath('userData'), 'sprites-hd');
+    let root = unwrap(staging);
+    if (!root) { console.warn('[naiwa] HD zip had no sprites-hd:', zips[0]); return stale; }
+    const final = path.join(ud, 'sprites-hd');
     if (path.resolve(root) !== path.resolve(final)) {
       fs.rmSync(final, { recursive: true, force: true });
       try { fs.renameSync(root, final); }
       catch (_) { copyDir(root, final); }
       root = final;
     }
+    try { fs.rmSync(staging, { recursive: true, force: true }); } catch (_) { /* */ }
+    try { fs.writeFileSync(sigFile, zipSig(zips[0])); } catch (_) { /* */ }
     console.log('[naiwa] HD pack extracted from', zips[0], '→', root);
     return root;
   } catch (e) {
     console.warn('[naiwa] HD pack extract failed:', e && e.message);
-    return null;
+    return stale;
   }
 }
 
@@ -191,6 +207,6 @@ function _resetForTest() { hdRoot = null; }
 function _setRootForTest(r) { hdRoot = r; }
 
 module.exports = {
-  activate, status, charSpriteDir, bundledFallback, findHdRoot, findHdZips, looksLikePack, unwrap, maybeInstall,
+  activate, status, charSpriteDir, bundledFallback, isFresh, findHdRoot, findHdZips, looksLikePack, unwrap, maybeInstall,
   _resetForTest, _setRootForTest,
 };
