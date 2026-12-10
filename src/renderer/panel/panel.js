@@ -236,11 +236,14 @@
       del.onclick = () => setMeet({ list: (m.list || []).filter((y) => y.id !== x.id) });
       li.append(t, w, del); ul.append(li);
     }
+    if (meetInfo) fillMeetInfo(meetInfo);
     const S = settings.sense || {};
     $('s-cpu').checked = S.cpu !== false; $('s-batt').checked = S.battery !== false; $('s-clip').checked = S.clipboard === true;
   }
+  let meetInfo = null;
   function fillMeetInfo(info) {
-    if (!info) return;
+    if (!info) return; meetInfo = info;
+    if (!settings) return;   // 设置还没到：等 fillSettings 再画
     const st = info.status || {}, el = $('m-ics-status');
     if (!(settings.meetings && settings.meetings.icsUrl)) { el.textContent = '没有订阅。只用手动加的会。'; el.className = 'hint'; }
     else if (st.ok === true) { el.textContent = `已同步：${st.count} 个日程（${new Date(st.at).toTimeString().slice(0, 5)}，每 30 分钟刷新）`; el.className = 'hint ok'; }

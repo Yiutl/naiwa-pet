@@ -37,7 +37,7 @@
 
   // ---------- 电量 ----------
   const BAT = { LOW: 0.2, CRIT: 0.1, FLAP_MS: 15000 };
-  function batteryWatch() { return { seen: false, charging: null, level: null, low: false, crit: false, lastEvt: -Infinity, lastKind: '' }; }
+  function batteryWatch() { return { seen: false, charging: null, level: null, low: false, crit: false, lastEvt: -Infinity, lastKind: '', lastPlug: -Infinity }; }
   /** b = { level: 0–1, charging } → 'unplug' | 'plug' | 'low' | 'critical' | null */
   function batteryFeed(st, b, now) {
     if (!b || typeof b.level !== 'number') return null;
@@ -59,7 +59,11 @@
   }
   function emit(st, kind, now, force) {
     // 插拔抖动（接触不良 / 刚插上就拔）：15 秒内的插拔只说一次
-    if (!force && (kind === 'plug' || kind === 'unplug') && now - st.lastEvt < BAT.FLAP_MS) { st.lastEvt = now; st.lastKind = kind; return null; }
+    // 只和上一次插拔比（低电之后马上插上电，照样开心）
+    if (kind === 'plug' || kind === 'unplug') {
+      const flap = !force && now - st.lastPlug < BAT.FLAP_MS; st.lastPlug = now;
+      if (flap) { st.lastEvt = now; st.lastKind = kind; return null; }
+    }
     st.lastEvt = now; st.lastKind = kind; return kind;
   }
 

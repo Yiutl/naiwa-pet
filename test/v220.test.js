@@ -250,3 +250,13 @@ test('2.2 接线：台词齐全（会议台词都带标题和时间）、面板�
   assert.ok(pet.includes('function hurry(') && pet.includes("createSense({"));
   assert.ok(read('src/renderer/pet/index.html').includes('shared/sense.js'));
 });
+
+test('电量：低电提示之后马上插上电，照样开心（插拔抖动只和上一次插拔比）', () => {
+  const S = require('../src/shared/sense');
+  const st = S.batteryWatch();
+  S.batteryFeed(st, { level: 0.55, charging: true }, 0);
+  assert.equal(S.batteryFeed(st, { level: 0.55, charging: false }, 20000), 'unplug');
+  assert.equal(S.batteryFeed(st, { level: 0.18, charging: false }, 30000), 'low');
+  assert.equal(S.batteryFeed(st, { level: 0.18, charging: true }, 38000), 'plug');
+  assert.equal(S.batteryFeed(st, { level: 0.18, charging: false }, 40000), null, '2 秒内又拔掉：抖动不说');
+});

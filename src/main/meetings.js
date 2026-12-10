@@ -60,10 +60,11 @@ function create(o) {
   /** 面板用：接下来 7 天的会（最多 n 个） */
   function upcoming(now, n = 6) {
     let list = [];
-    try { list = ICS.expand([...manualEvents, ...icsEvents], now, now + 7 * 86400000).filter((x) => !x.allDay); } catch (_) { /* */ }
+    try { list = ICS.expand([...manualEvents, ...icsEvents], now, now + 7 * 86400000).filter((x) => !x.allDay); } catch (e) { if (process.env.NAIWA_DEBUG) console.log("[meetings] upcoming", e && e.message); }
     return list.slice(0, n).map((x) => ({ title: x.title || '会议', start: x.start, at: MT.fmtAt(x.start, now), manual: x.uid.startsWith('manual-') }));
   }
   function start() {
+    if (process.env.NAIWA_DEBUG) console.log("[meetings] start manual", (cfg().list || []).length);
     const c = cfg(); url = c.icsUrl; manualEvents = MT.manualToEvents(c.list);
     refresh();
     clearInterval(timer); timer = setInterval(refresh, REFRESH_MS);
