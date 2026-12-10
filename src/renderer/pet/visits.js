@@ -25,12 +25,45 @@ export function createVisits(h) {
     api.guest(c);
   };
   const freqOf = () => { const g = h.settings().guest; return g && g.freq && g.freq !== 'follow' ? g.freq : h.settings().freq; };
+  // 2.1：拖客人 = 拎起来。拎着的时候剧本暂停（sleep 等松手、等待事件的超时顺延），松手从当前这一步接着演
+  const held = new Set();
+  let pauseP = null, pauseRes = null;
+  const pendingWalk = new Map();   // gid → { retarget() → 新目标 x }：松手时按新位置重新找路
   function wait(match, ms) {
-    return new Promise((res) => { const w = { match, res, to: setTimeout(() => { waiters = waiters.filter((x) => x !== w); res(null); }, ms) }; waiters.push(w); });
+    return new Promise((res) => {
+      const w = { match, res };
+      const arm = () => { w.to = setTimeout(() => { if (held.size) return arm(); waiters = waiters.filter((x) => x !== w); res(null); }, ms); };
+      arm(); waiters.push(w);
+    });
   }
   const nap = (ms) => new Promise((res) => { const v = cur; const t = setTimeout(res, ms); if (v) v.naps.push({ t, res }); });
   const chk = () => { if (!cur || cur.aborted) throw ABORT; };
-  const sleep = async (ms) => { await nap(ms); chk(); };
+  const unpaused = () => {
+    if (!held.size || !cur || cur.aborted) return null;
+    if (!pauseP) pauseP = new Promise((r) => { pauseRes = r; });
+    return pauseP;
+  };
+  const unpause = () => { if (pauseRes) { const r = pauseRes; pauseP = null; pauseRes = null; r(); } };
+  const sleep = async (ms) => { await nap(ms); for (let p = unpaused(); p; p = unpaused()) await p; chk(); };
+  function hold(gid, on) {
+    if (!present.has(gid)) return false;
+    if (on) {
+      if (held.has(gid)) return true;
+      held.add(gid); gcmd({ op: 'hold', gid, on: true });
+      log('hold', gid);
+      return true;
+    }
+    if (!held.has(gid)) return false;
+    held.delete(gid);
+    const pw = pendingWalk.get(gid);
+    let to = null; try { to = pw && pw.retarget ? pw.retarget() : null; } catch (_) { to = null; }
+    gcmd({ op: 'hold', gid, on: false, to });
+    log('release', gid, to != null ? 'retarget ' + Math.round(to) : '');
+    const cid = present.get(gid); if (cid && cur) say(gid, cid, 'drag', 1500);
+    if (cur && cur.inter) cur.inter.until = performance.now() + GP.IDLE_MS;   // 拖一下不算“不理”，更不算送客
+    if (!held.size) unpause();
+    return true;
+  }
 
   function chr(id) { return chars.find((c) => c.id === id); }
   const say = (gid, cid, key, ms = 2300, avoid) => { const t = Chars.line(chr(cid), key, Math.random, avoid); if (t) gcmd({ op: 'say', gid, text: t, ms }); return t; };
@@ -46,7 +79,14 @@ export function createVisits(h) {
     gcmd({ op: 'play', gid, clip: act, loop: false, ...o }); await p; chk();
   };
   const idleG = (gid, cid) => play(gid, cid, 'idle', { loop: true });
-  async function walkG(gid, to, speed) { const p = wait((e) => e.type === 'arrived' && e.gid === gid, 60000); gcmd({ op: 'walk', gid, to, speed }); await p; chk(); }
+  async function walkG(gid, to, speed, retarget) {
+    const p = wait((e) => e.type === 'arrived' && e.gid === gid, 60000);
+    pendingWalk.set(gid, { retarget: retarget || null });
+    gcmd({ op: 'walk', gid, to, speed });
+    try { await p; } finally { pendingWalk.delete(gid); }
+    for (let q = unpaused(); q; q = unpaused()) await q;
+    chk();
+  }
 
   /** 站位：从离奶蛙近的那条屏幕边进来，停在奶蛙的这一侧 */
   function layout(kindIds, k) {
@@ -409,15 +449,11 @@ export function createVisits(h) {
     if (cur.inter) { cur.inter.queue.push(req); if (cur.inter.kick) cur.inter.kick(); return; }
     if (cur.takeReq) return;
     log('takeover', gid, act);
-    cur.takeReq = req; cur.aborted = true;   // 让正在跑的剧本停下（不清场）
+    cur.takeReq = req; cur.aborted = true; unpause();   // 让正在跑的剧本停下（不清场）
     for (const n of cur.naps) { clearTimeout(n.t); n.res(); } cur.naps = [];
     for (const w of waiters) { clearTimeout(w.to); w.res(null); } waiters = [];
   }
-  function userMoved(gid) {
-    const cid = present.get(gid); if (!cid || !cur) return;
-    say(gid, cid, 'drag', 1500);
-    if (cur.inter) cur.inter.until = performance.now() + GP.IDLE_MS;
-  }
+  function userMoved(gid) { return hold(gid, false); }
   const posOf = (gid) => h.guestPos(gid) || { x: h.frogX() - 150 * h.k(), face: 1 };
   function faceFrog(gid) { const p = posOf(gid), f = h.frogX() >= p.x ? 1 : -1; gcmd({ op: 'face', gid, face: f }); return f; }
   /** 走到奶蛙旁边 dist 处（保持在当前这一侧） */
@@ -426,7 +462,11 @@ export function createVisits(h) {
     let side = p.x <= fx ? -1 : 1;
     let to = fx + side * dist * k;
     if (to < wa.x + 60 * k || to > wa.x + wa.width - 60 * k) { side = -side; to = fx + side * dist * k; }
-    if (Math.abs(to - p.x) > 4 * k) await walkG(gid, to, chr(cid).visit.speed * 1.4);
+    // 2.1：走到一半被拖走 → 松手时从新位置重新算该站在奶蛙哪一边
+    const retarget = () => { const q = posOf(gid), f = h.frogX(), w = h.wa(); let sd = q.x <= f ? -1 : 1, t = f + sd * dist * k; if (t < w.x + 60 * k || t > w.x + w.width - 60 * k) { sd = -sd; t = f + sd * dist * k; } return t; };
+    if (Math.abs(to - p.x) > 4 * k) await walkG(gid, to, chr(cid).visit.speed * 1.4, retarget);
+    const p2 = posOf(gid), to2 = retarget();
+    if (Math.abs(to2 - p2.x) > 8 * k) await walkG(gid, to2, chr(cid).visit.speed * 1.4, retarget);   // 走完后又被拖开过：再走回来
     idleG(gid, cid); return faceFrog(gid);
   }
   async function normalize(L, k) {
@@ -457,6 +497,7 @@ export function createVisits(h) {
         c.inter.until = performance.now() + GP.IDLE_MS;
         continue;
       }
+      if (held.size) c.inter.until = Math.max(c.inter.until, performance.now() + GP.IDLE_MS);   // 2.1：正拎着客人 → 不会因为“没人理”而送客
       if (performance.now() > c.inter.until) break;
       await new Promise((res) => { const t = setTimeout(res, 400); c.inter.kick = () => { clearTimeout(t); res(); }; c.naps.push({ t, res }); });
       c.inter.kick = null;
@@ -555,6 +596,7 @@ export function createVisits(h) {
   async function finish() {
     const c = cur; cur = null;
     if (c) for (const n of c.naps) clearTimeout(n.t);
+    held.clear(); pendingWalk.clear(); unpause();
     gcmd({ op: 'clear' }); gcmd({ op: 'close' });
     h.setVisiting(false);
     nextAt = Date.now() + V.nextDelayMs(freqOf(), h.affValue());
@@ -562,7 +604,7 @@ export function createVisits(h) {
   }
   function abort(why) {
     if (!cur || cur.hard) return;
-    log('abort', why); cur.aborted = true; cur.hard = true;
+    log('abort', why); cur.aborted = true; cur.hard = true; unpause();
     for (const n of cur.naps) { clearTimeout(n.t); n.res(); }
     for (const w of waiters) { clearTimeout(w.to); w.res(null); } waiters = [];
   }
@@ -625,5 +667,5 @@ export function createVisits(h) {
     if (key === lastFB) return; lastFB = key;
     gcmd({ op: 'frogBub', r: r || null });
   }
-  return { begin, helpEat, abort, tick, avenge, frogBubble, menuFor, choose, userMoved, get visiting() { return !!cur; }, get interactive() { return !!(cur && cur.inter); }, setNext(ms) { nextAt = Date.now() + ms; } };
+  return { begin, helpEat, abort, tick, avenge, frogBubble, menuFor, choose, userMoved, hold, get held() { return held.size; }, get visiting() { return !!cur; }, get interactive() { return !!(cur && cur.inter); }, setNext(ms) { nextAt = Date.now() + ms; } };
 }

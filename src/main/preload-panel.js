@@ -9,6 +9,9 @@ contextBridge.exposeInMainWorld('naiwa', {
   quit: () => ipcRenderer.send('app:quit'),
   feed: (food) => ipcRenderer.send('panel:feed', food),   // 2.0 属性页的投喂按钮
   play: (name, say) => ipcRenderer.send('pet:play', { name, say }),
+  pomoStart: () => ipcRenderer.send('pomo:start'),   // 2.1
+  pomoStop: () => ipcRenderer.send('pomo:stop'),
+  onPomo: (cb) => ipcRenderer.on('pomo', (_e, d) => cb(d)),
   onSettings: (cb) => ipcRenderer.on('settings', (_e, d) => cb(d)),
   onTab: (cb) => ipcRenderer.on('panel:tab', (_e, d) => cb(d)),
   onClock: (cb) => ipcRenderer.on('clock', (_e, d) => cb(d)),

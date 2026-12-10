@@ -53,4 +53,12 @@ contextBridge.exposeInMainWorld('naiwa', {
   onEdge: on('pet:edge'),
   affect: (ev) => ipcRenderer.send('aff:event', ev),
   shotAck: (d) => ipcRenderer.send('shot:ack', d),
+  // 2.1 提醒 / 番茄钟 / 老板键
+  onRemind: on('pet:remind'),
+  remindAck: (kind, result) => ipcRenderer.send('remind:ack', { kind, result }),
+  onPomo: on('pet:pomo'),
+  pomoStart: () => ipcRenderer.send('pomo:start'),
+  onBoss: on('pet:boss'),
+  state: (st) => ipcRenderer.send('pet:state', st),
+  event: (ev) => ipcRenderer.send('pet:event', ev),
 });

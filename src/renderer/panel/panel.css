@@ -175,3 +175,18 @@ kbd { font: 700 12px var(--num); padding: 2px 7px; border: 1.5px solid var(--ink
 .facts-stats dd { font-size: 17px; }
 .row.sm { margin-top: 10px; }
 .row.sm .label, .row.sm label { font-size: 13px; }
+
+/* 2.1 提醒 / 摸鱼日历 */
+.seg.seg5 { grid-template-columns: repeat(5, 1fr); } .seg.seg5 button { font-size: 13px; padding: 0 2px; }
+.seg.seg3 { grid-template-columns: repeat(3, 1fr); }
+#g-remind .toggle { margin-top: 10px; }
+#g-remind .seg { margin-top: 6px; }
+#g-remind .row.sm { margin-top: 14px; }
+.pomo-row { margin-top: 10px; }
+.pomo-row .moyu-btn { width: 100%; justify-content: center; min-height: 40px; font-size: 14px; }
+.arch .moyu-head { align-items: baseline; }
+.arch-bars { list-style: none; margin: 8px 0 10px; padding: 0; height: 84px; display: grid; grid-template-columns: repeat(14, 1fr); gap: 4px; align-items: end; }
+.arch-bars li { height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 3px; }
+.arch-bars li i { display: block; width: 100%; min-height: 2px; background: var(--butter); border: 1.5px solid var(--ink); border-radius: 5px 5px 2px 2px; box-sizing: border-box; }
+.arch-bars li.today i { background: var(--leaf); }
+.arch-bars li small { font-size: 10px; color: var(--ink-2); font-variant-numeric: tabular-nums; }

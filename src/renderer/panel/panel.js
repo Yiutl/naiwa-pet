@@ -78,7 +78,34 @@
     $('moyuQuip').textContent = r.moyuActive ? (r.status === 'working' ? '嘘。正在摸。' : '开着摸鱼，但现在不是上班时间。') : quip(r);
     const md = M.detect(sal, now, settings.moyu).mode;
     const mEl = $('mode'); mEl.textContent = M.MODE_LABEL[md]; mEl.className = 'mode ' + md;
+    fillArch(r, now);
     $('modeNote').textContent = { work: '奶蛙模式：上班。它会勉强陪你打工。', moyu: '奶蛙模式：摸鱼。它在帮你把风。', off: '奶蛙模式：下班。放飞。' }[md] + (r.holiday ? `　今天是${r.holiday}，休息。` : '');
+  }
+  // 2.1 摸鱼日历：最近 14 天柱状 + 本月合计（今天按实时算）
+  const MA = window.NaiwaMoyuArchive;
+  let archKey = '';
+  function fillArch(r, now) {
+    if (!MA || !$('archBars')) return;
+    const todayKey = S.dateKey(now);
+    const today = r.moyuSec > 0 ? { n: (settings.moyu.sessions || []).length + (r.moyuActive ? 1 : 0), sec: Math.round(r.moyuSec), pay: Math.round(r.moyuEarned * 100) / 100 } : null;
+    const days = MA.recent(settings.moyuArchive, todayKey, 14, today);
+    const mon = MA.month(settings.moyuArchive, todayKey.slice(0, 7), today, todayKey);
+    const key = JSON.stringify([days.map((d) => Math.round(d.sec / 60)), mon.days]);
+    if (key === archKey) return; archKey = key;
+    const max = Math.max(600, ...days.map((d) => d.sec));
+    const ol = $('archBars'); ol.innerHTML = '';
+    for (const d of days.slice().reverse()) {
+      const li = document.createElement('li'); const bar = document.createElement('i'); bar.style.height = Math.round(d.sec / max * 100) + '%';
+      if (d.date === todayKey) li.className = 'today';
+      const lab = document.createElement('small'); lab.textContent = String(+d.date.slice(8));
+      li.title = `${d.date}：${d.sec ? `摸了 ${S.fmtDuration(d.sec)}（${d.n} 次），¥${S.fmtMoney(d.pay)}` : '没摸'}`;
+      li.append(bar, lab); ol.append(li);
+    }
+    $('archMonth').textContent = `本月 ${mon.days} 天`;
+    $('archSec').textContent = S.fmtDuration(mon.sec);
+    $('archPay').textContent = '¥' + S.fmtMoney(mon.pay);
+    const best = days.reduce((a, d) => (d.sec > (a ? a.sec : 0) ? d : a), null);
+    $('archBest').textContent = best ? `${+best.date.slice(5, 7)}/${+best.date.slice(8)} · ${Math.round(best.sec / 60)} 分` : '—';
   }
   $('moyuBtn').onclick = async () => { settings = await api.moyuToggle(); tick(); };
   $('moyuReset').onclick = async () => { settings = await api.moyuReset(); tick(); };
@@ -164,6 +191,39 @@
     clearTimeout(saveTimer); saveTimer = setTimeout(() => api.set({ guest: { opacity: v / 100 } }), 80);
   });
   $('s-edge').addEventListener('change', async (e) => { settings = await api.set({ edgeHide: e.target.checked }); });
+  // 2.1 提醒
+  const setRem = async (patch) => { settings = await api.set({ reminders: patch }); fillSettings(); };
+  $('s-water').addEventListener('change', (e) => setRem({ water: { on: e.target.checked } }));
+  $('s-sit').addEventListener('change', (e) => setRem({ sit: { on: e.target.checked } }));
+  $('s-onlywork').addEventListener('change', (e) => setRem({ onlyWork: e.target.checked }));
+  $('s-dash').addEventListener('change', (e) => setRem({ dash: e.target.checked }));
+  for (const b of $('s-water-every').children) b.onclick = () => setRem({ water: { every: +b.dataset.v } });
+  for (const b of $('s-sit-every').children) b.onclick = () => setRem({ sit: { every: +b.dataset.v } });
+  for (const b of $('s-focus').children) b.onclick = () => setRem({ pomo: { focus: +b.dataset.v } });
+  for (const b of $('s-rest2').children) b.onclick = () => setRem({ pomo: { rest: +b.dataset.v } });
+  $('s-bosskey').addEventListener('change', (e) => setRem({ bossKey: e.target.value === 'off' ? { on: false } : { on: true, key: e.target.value } }));
+  let pomo = null;
+  $('pomoBtn').onclick = () => { if (pomo && pomo.phase !== 'done') api.pomoStop(); else api.pomoStart(); };
+  function fillPomo() {
+    const on = !!(pomo && pomo.phase !== 'done');
+    $('pomoBtn').setAttribute('aria-pressed', String(on));
+    if (!on) { $('pomoBtnText').textContent = '开始番茄钟'; return; }
+    const left = Math.max(0, (pomo.end || 0) - (Date.now() + clockOffset)), m = Math.floor(left / 60000), sec = Math.floor(left / 1000) % 60;
+    $('pomoBtnText').textContent = `${pomo.phase === 'focus' ? '专注中' : '休息中'} ${m}:${String(sec).padStart(2, '0')} · 点一下停止`;
+  }
+  function fillRem() {
+    const r = settings.reminders || {}, w = r.water || {}, si = r.sit || {}, po = r.pomo || {}, bk = r.bossKey || {};
+    $('s-water').checked = w.on !== false; $('s-sit').checked = si.on !== false;
+    $('s-onlywork').checked = r.onlyWork !== false; $('s-dash').checked = r.dash !== false;
+    for (const b of $('s-water-every').children) b.setAttribute('aria-checked', String(+b.dataset.v === (w.every || 60)));
+    for (const b of $('s-sit-every').children) b.setAttribute('aria-checked', String(+b.dataset.v === (si.every || 50)));
+    for (const b of $('s-focus').children) b.setAttribute('aria-checked', String(+b.dataset.v === (po.focus || 25)));
+    for (const b of $('s-rest2').children) b.setAttribute('aria-checked', String(+b.dataset.v === (po.rest || 5)));
+    const key = bk.on === false ? 'off' : (bk.key || 'Control+Alt+B');
+    $('s-bosskey').value = key;
+    const row = $('bossKeyRow');
+    if (row) { row.hidden = key === 'off'; row.innerHTML = ''; for (const part of key.split('+')) { const kb = document.createElement('kbd'); kb.textContent = part.replace('Control', 'Ctrl').replace('Space', '空格'); row.append(kb); } const sp = document.createElement('span'); sp.textContent = '老板键（藏起奶蛙 / 客人 / 面板）'; row.append(sp); }
+  }
   // 2.0 奶蛙属性页
   for (const b of $('feedRow').children) b.onclick = () => { api.feed && api.feed(b.dataset.food); };
   const STAT_SHOW = [['feeds', '投喂'], ['pats', '摸头'], ['tickles', '挠痒痒'], ['photos', '拍照'], ['eats', '喂文件'], ['punches', '挨打'], ['visits', '朋友来串门'], ['hi5s', '和客人击掌'], ['hugs', '和客人贴贴'], ['nuzzles', '被蹭'], ['days', '一起过了（天）']];
@@ -215,6 +275,7 @@
     for (const b of $('s-gfreq').children) b.setAttribute('aria-checked', String(b.dataset.v === (g.freq || 'follow')));
     if (document.activeElement !== $('s-galpha')) { const ga = Math.round((g.opacity == null ? 1 : g.opacity) * 100); $('s-galpha').value = ga; $('s-galpha-v').textContent = ga + '%'; }
     $('s-edge').checked = settings.edgeHide !== false;
+    fillRem();
     $('s-belly').checked = settings.bellyHint !== false; $('s-outfit').value = settings.outfit || 'auto';
     const v = Math.round((settings.opacity || 1) * 100);
     $('s-opacity').value = v; $('s-opacity-v').textContent = v + '%';
@@ -241,6 +302,8 @@
     buildFreq(); fillForm(); fillSettings(); tick();
     showTab(new URLSearchParams(location.search).get('tab') || 'wage');
     setInterval(tick, 250);
+    pomo = init.pomo || null; fillPomo(); setInterval(fillPomo, 1000);
+    api.onPomo && api.onPomo((p) => { pomo = p; fillPomo(); });
     setInterval(() => { if (!$('view-pet').hidden) fillPet(); }, 30000);
     api.onSettings((s) => { settings = s; fillSettings(); tick(); });
   })();

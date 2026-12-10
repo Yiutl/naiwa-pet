@@ -749,7 +749,11 @@ window.addEventListener('mousemove', (e) => {
   const part = hitE(e);
   const overUi = !!(e.target && e.target.closest && e.target.closest('.hit'));
   const overGuest = !part && !drag && !down && (gdown || guestAtE(e));
-  if (gdown) { const dx = e.screenX - gdown.lx; if (Math.abs(e.screenX - gdown.sx) > 6) gdown.moved = true; if (gdown.moved && dx) { stg.layer.nudge(gdown.gid, dx); gdown.lx = e.screenX; } }
+  if (gdown) {   // 2.1：拖客人 = 拎起来（剧本暂停、不再边走边滑），松手接着演
+    const dx = e.screenX - gdown.lx;
+    if (!gdown.moved && Math.abs(e.screenX - gdown.sx) > 6) { gdown.moved = true; if (visits) visits.hold(gdown.gid, true); }
+    if (gdown.moved && dx) { stg.layer.nudge(gdown.gid, dx); gdown.lx = e.screenX; }
+  }
   setSolid(!!part || overUi || !!drag || !!down || !!overGuest);
   const now = performance.now();
   if (!solid && now - plainT > 200) { plainT = now; api.plainHover && api.plainHover(); }   // R1
@@ -762,7 +766,9 @@ window.addEventListener('mousemove', (e) => {
   } else { hoverStart = 0; hoverFired = false; }
   if (down && !drag && !eatMode && Math.hypot(e.screenX - down.sx, e.screenY - down.sy) > 6) beginDrag(down.grab);
 });
-window.addEventListener('mouseleave', () => { hoverStart = 0; gdown = null; if (!drag) setSolid(false); });
+function dropGuest() { const g = gdown; gdown = null; if (g && g.moved && visits) visits.hold(g.gid, false); return g; }   // 松手 / 光标离开窗口 / 失焦：都要放下，不能一直拎着
+window.addEventListener('mouseleave', () => { hoverStart = 0; dropGuest(); if (!drag) setSolid(false); });
+window.addEventListener('blur', () => { dropGuest(); });
 window.addEventListener('mousedown', (e) => {
   if (e.button !== 0) return;
   const part = hitE(e);
@@ -773,7 +779,7 @@ window.addEventListener('mousedown', (e) => {
 });
 window.addEventListener('mouseup', (e) => {
   if (e.button !== 0) return;
-  if (gdown) { const g = gdown; gdown = null; if (!g.moved) onGuestClick(g); else if (visits) visits.userMoved(g.gid); return; }
+  if (gdown) { const g = dropGuest(); if (!g.moved) onGuestClick(g); return; }
   const d = down; down = null;
   if (drag) return endDrag();
   if (d && !eatMode) onClick(d.part);
@@ -1728,6 +1734,16 @@ api.onShot(async (cmd) => {
   if (init.guestPlayTest) init.guestPlayTest.split(',').filter(Boolean).forEach((q, i) => setTimeout(() => {   // 调试：g_pig:play:hi5,g_pig:clip:laugh,…（每 7 秒点一个）
     const m = /^([^:]+):(.+)$/.exec(q); if (m && visits) { if (debug) console.log('[guestplay]', q); visits.choose(m[1], m[2]); }
   }, (init.guestPlayAt || 12000) + i * 7000));
+  if (init.guestDragTest) {   // 调试：NAIWA_GUESTDRAG=g_pig@14:-260:2.5 → 第 14 秒拎起 g_pig，2.5 秒里往左拖 260px 再松手（走完整的 hold → nudge → release）
+    const [gid, rest] = init.guestDragTest.split('@'); const [at, dx, dur] = (rest || '').split(':').map(Number);
+    setTimeout(() => {
+      if (!visits || !visits.hold(gid, true)) return console.log('[guestdrag] no guest', gid);
+      console.log('[guestdrag] hold', gid, JSON.stringify(stg.layer.posOf(gid)));
+      const t0 = Date.now(), iv = setInterval(() => { const g = stg.layer.guests.get(gid); if (!g || Date.now() - t0 > 14000) return clearInterval(iv); console.log('[guestdrag] t', ((Date.now() - t0) / 1000).toFixed(1), Math.round(stg.layer.posOf(gid).x), g.clip, g.walk ? Math.round(g.walk.to) : '-', g.held ? 'held' : ''); }, 500);
+      const n = 20; for (let i = 1; i <= n; i++) setTimeout(() => stg.layer.nudge(gid, (dx || 0) / n), (dur || 2) * 1000 * i / n);
+      setTimeout(() => { const p0 = stg.layer.posOf(gid); visits.hold(gid, false); console.log('[guestdrag] release', gid, JSON.stringify(p0)); }, (dur || 2) * 1000 + 50);
+    }, (at || 12) * 1000);
+  }
   api.onReset && api.onReset(() => { // 窗口被隐藏 / 重新显示后：丢掉残留的按下 / 拖拽状态，重新判定点穿
     down = null; if (drag) { drag = null; api.dragEnd(); }
     solid = false; api.setIgnore(true); dirty = true;

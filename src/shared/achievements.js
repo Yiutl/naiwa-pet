@@ -10,6 +10,7 @@
     feed: 'feeds', guestFeed: 'feeds', pat: 'pats', tickle: 'tickles', photo: 'photos', punch: 'punches', slap: 'punches',
     eat: 'eats', eatBig: 'eats', visit: 'visits', visitJoy: 'visits', help: 'helps', intimate: 'intimates',
     guestPlay: 'guestPlays', hi5: 'hi5s', hug: 'hugs', nuzzle: 'nuzzles', overfed: 'overfed', starved: 'starved', wake: 'wakes',
+    drink: 'drinks', exercise: 'exercises', pomo: 'pomos', boss: 'bosses', dash: 'dashes', dressUp: 'dressUps',   // 2.1
   };
   /** [id, 名字, 说明, 判定(stats, ctx)] —— 名字走奶蛙的调调：短、平、偶尔嘴硬 */
   const LIST = [
@@ -31,8 +32,16 @@
     ['aff_95', '黏人精', '亲密度到 95', (s, c) => (c.affection || 0) >= 95],
     ['days_7', '一周了', '一起过了 7 天', (s) => s.days >= 7],
     ['days_30', '老夫老妻', '一起过了 30 天', (s) => s.days >= 30],
+    // 2.1：提醒 / 番茄钟 / 老板键 / 下班 / 换装
+    ['drink_10', '水桶', '听奶蛙的话喝了 10 次水', (s) => s.drinks >= 10],
+    ['exercise_10', '练了', '久坐提醒时真的起来了 10 次', (s) => s.exercises >= 10],
+    ['pomo_1', '一个番茄', '完成第一个番茄钟', (s) => s.pomos >= 1],
+    ['pomo_20', '番茄地', '完成 20 个番茄钟', (s) => s.pomos >= 20],
+    ['boss_1', '老板来了', '第一次按老板键', (s) => s.bosses >= 1],
+    ['dash_1', '下班！！', '看奶蛙提着公文包冲出屏幕', (s) => s.dashes >= 1],
+    ['dress_1', '人模狗样', '给奶蛙换上西装或老广', (s) => s.dressUps >= 1],
   ];
-  const STAT_KEYS = ['feeds', 'pats', 'tickles', 'photos', 'punches', 'eats', 'visits', 'helps', 'intimates', 'guestPlays', 'hi5s', 'hugs', 'nuzzles', 'overfed', 'starved', 'wakes', 'days'];
+  const STAT_KEYS = ['feeds', 'pats', 'tickles', 'photos', 'punches', 'eats', 'visits', 'helps', 'intimates', 'guestPlays', 'hi5s', 'hugs', 'nuzzles', 'overfed', 'starved', 'wakes', 'days', 'drinks', 'exercises', 'pomos', 'bosses', 'dashes', 'dressUps'];
   function stats(s) { const o = {}; for (const k of STAT_KEYS) o[k] = Math.max(0, Math.floor(Number(s && s[k]) || 0)); o.lastDay = (s && s.lastDay) || ''; return o; }
   function dayKey(ms) { const d = new Date(ms); return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`; }
   /** 记一次事件（不改入参）；顺便数“一起过的天数” */

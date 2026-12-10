@@ -55,6 +55,18 @@
       <button id="moyuReset" class="link">清空今天的摸鱼记录</button>
     </div>
 
+    <!-- 2.1 摸鱼按日归档 -->
+    <div class="moyu arch" id="arch">
+      <div class="moyu-head"><h2>摸鱼日历</h2><span id="archMonth" class="aff-val">本月 0 天</span></div>
+      <ol id="archBars" class="arch-bars" aria-label="最近 14 天每天摸了多久"></ol>
+      <dl class="facts facts-moyu">
+        <div><dt>本月摸了</dt><dd id="archSec">0:00:00</dd></div>
+        <div><dt>本月摸到</dt><dd id="archPay">¥0.00</dd></div>
+        <div><dt>最能摸的一天</dt><dd id="archBest">—</dd></div>
+      </dl>
+      <p class="hint">每天的摸鱼次数、时长、摸到的钱只存在本机，换日时自动归档（忘了点「摸完了」的那段截到下班时间）。</p>
+    </div>
+
     <details class="calc" id="calc">
       <summary>工资怎么算</summary>
       <div class="form">
@@ -159,6 +171,30 @@
       </div>
     </div>
 
+    <!-- 2.1 提醒 -->
+    <div class="group" id="g-remind">
+      <div class="row"><span class="label">提醒</span><span class="sub">奶蛙睡着会被轻轻叫醒；贴边时只探头说一句；人不在电脑前就先憋着</span></div>
+      <label class="toggle"><span><b>喝水</b><small>到点奶蛙来催你喝水</small></span><input type="checkbox" id="s-water"><i></i></label>
+      <div class="seg seg5" id="s-water-every" role="radiogroup" aria-label="喝水间隔">
+        <button data-v="30" role="radio">30分</button><button data-v="45" role="radio">45分</button><button data-v="60" role="radio">1小时</button><button data-v="90" role="radio">1.5小时</button><button data-v="120" role="radio">2小时</button>
+      </div>
+      <label class="toggle"><span><b>久坐</b><small>坐太久了奶蛙会先起来做运动（俯卧撑 / 引体向上 / 拉伸），再叫你起来</small></span><input type="checkbox" id="s-sit"><i></i></label>
+      <div class="seg seg5" id="s-sit-every" role="radiogroup" aria-label="久坐间隔">
+        <button data-v="30" role="radio">30分</button><button data-v="45" role="radio">45分</button><button data-v="50" role="radio">50分</button><button data-v="60" role="radio">1小时</button><button data-v="90" role="radio">1.5小时</button>
+      </div>
+      <label class="toggle"><span><b>只在上班时间提醒喝水 / 久坐</b><small>按工资条里的上下班时间；番茄钟不受这个限制</small></span><input type="checkbox" id="s-onlywork"><i></i></label>
+      <div class="row sm"><span class="label">番茄钟</span><span class="sub">右键奶蛙或托盘「番茄钟」开始</span></div>
+      <div class="seg" id="s-focus" role="radiogroup" aria-label="专注时长">
+        <button data-v="15" role="radio">专注15</button><button data-v="25" role="radio">专注25</button><button data-v="45" role="radio">专注45</button><button data-v="50" role="radio">专注50</button>
+      </div>
+      <div class="seg seg3" id="s-rest2" role="radiogroup" aria-label="休息时长">
+        <button data-v="5" role="radio">休息5</button><button data-v="10" role="radio">休息10</button><button data-v="15" role="radio">休息15</button>
+      </div>
+      <div class="pomo-row"><button type="button" id="pomoBtn" class="moyu-btn"><span class="dot"></span><span id="pomoBtnText">开始番茄钟</span></button></div>
+      <label class="toggle"><span><b>老板键</b><small>一键藏起奶蛙、客人和这个面板，再按一下回来</small></span><select id="s-bosskey"><option value="off">关</option><option value="Control+Alt+B">Ctrl+Alt+B</option><option value="Control+Shift+Space">Ctrl+Shift+空格</option><option value="Control+Alt+Z">Ctrl+Alt+Z</option><option value="Alt+`">Alt+`</option></select></label>
+      <label class="toggle"><span><b>下班冲刺</b><small>到下班那一刻，奶蛙提起公文包冲出屏幕，过一会儿再溜达回来</small></span><input type="checkbox" id="s-dash"><i></i></label>
+    </div>
+
     <div class="group toggles">
       <label class="toggle"><span><b>常驻显示今日工资</b><small>不用把鼠标放上去也能看到</small></span><input type="checkbox" id="s-chip"><i></i></label>
       <label class="toggle"><span><b>上班挂工牌，摸鱼戴墨镜</b><small>上班 / 摸鱼 / 下班三种模式跟着工资设置和系统时间自动切换</small></span><input type="checkbox" id="s-wear"><i></i></label>
@@ -168,7 +204,7 @@
       <label class="toggle"><span><b>奶家人串门</b><small>奶猪、奶桃、西格玛会不定时来找奶蛙玩；来的频率跟着上面的活跃度和亲密度走。右键菜单「叫朋友来」随时可以叫</small></span><input type="checkbox" id="s-visits"><i></i></label>
       <label class="toggle"><span><b>奶家人亲密互动</b><small>奶猪和奶桃来串门时会不会腻在一起（贴贴、亲亲、公主抱、盖小被子……卡通暧昧，不露骨）；亲密度越高越常有</small></span><input type="checkbox" id="s-intimate"><i></i></label>
       <p class="hint" id="hd-hint">画面清晰度：启动时会检测高清精灵包。</p>
-      <label class="toggle"><span><b>衣柜</b><small>自动：圣诞、正月、樱花、夏天草帽、万圣节</small></span><select id="s-outfit"><option value="auto">自动（按日期）</option><option value="santa">圣诞帽</option><option value="newyear">正月（福字头巾）</option><option value="sakura">樱花</option><option value="straw">夏日草帽</option><option value="halloween">万圣节南瓜帽</option><option value="cap">棒球帽</option><option value="none">什么都不戴</option></select></label>
+      <label class="toggle"><span><b>衣柜</b><small>自动：圣诞、正月、樱花、夏天草帽、万圣节</small></span><select id="s-outfit"><option value="auto">自动（按日期）</option><option value="santa">圣诞帽</option><option value="newyear">正月（福字头巾）</option><option value="sakura">樱花</option><option value="straw">夏日草帽</option><option value="halloween">万圣节南瓜帽</option><option value="cap">棒球帽</option><option value="suit">西装（大人模样）</option><option value="laoguang">老广（背心 + 人字拖）</option><option value="none">什么都不戴</option></select></label>
       <label class="toggle"><span><b>贴边隐藏</b><small>把奶蛙拖到屏幕左 / 右 / 上边松手，它会缩进去只露一小截，鼠标靠近再探头</small></span><input type="checkbox" id="s-edge"><i></i></label>
       <label class="toggle"><span><b>让奶蛙躲起来</b><small>快捷键 Ctrl+Alt+N 随时叫回来</small></span><input type="checkbox" id="s-hidden"><i></i></label>
       <label class="toggle"><span><b>开机自动启动</b><small>登录 Windows 后奶蛙自己出来</small></span><input type="checkbox" id="s-startup"><i></i></label>
@@ -181,6 +217,7 @@
         <li><kbd>Ctrl</kbd><kbd>Alt</kbd><kbd>N</kbd><span>显示 / 隐藏奶蛙</span></li>
         <li><kbd>Ctrl</kbd><kbd>Alt</kbd><kbd>M</kbd><span>开始 / 结束摸鱼</span></li>
         <li><kbd>Ctrl</kbd><kbd>Alt</kbd><kbd>Y</kbd><span>打开工资条</span></li>
+        <li id="bossKeyRow"><kbd>Ctrl</kbd><kbd>Alt</kbd><kbd>B</kbd><span>老板键（可在「提醒」里换）</span></li>
       </ul>
       <p class="hint">点肚子：狂笑。点头：……哦。双击：扎马步。连点：生气。按住拖走：它会挂着晃；举高了松手它会撑伞飘下来。右键它：投喂、打一拳、摸摸头……客人来了可以点客人。</p>
     </div>
@@ -198,6 +235,7 @@
 <script src="../../shared/outfit.js"></script>
 <script src="../../shared/affection.js"></script>
 <script src="../../shared/satiety.js"></script>
+<script src="../../shared/moyu-archive.js"></script>
 <script src="../../shared/achievements.js"></script>
 <script src="panel.js"></script>
 </body>

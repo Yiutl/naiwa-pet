@@ -52,6 +52,7 @@
     return a.seq[i];
   }
   function drawSprite(g, clip, t, a0) {
+    if (g.held && clip === g.clip) { clip = 'idle'; t = 0; }   // 2.1 拿在手里：定在待机的第一格（客人没有“被拎着”的精灵），配合下面的晃动
     const c = chars[g.cid], a = c.sprites.actions[clip], K = c.sprites.sheetScale;
     const im = sheets[g.cid] && sheets[g.cid][a.file]; if (!im || !im.complete || !im.naturalWidth) return;
     const cell = frameOf(g, clip, t);
@@ -60,6 +61,12 @@
     ctx.save();
     ctx.globalAlpha = a0 * alpha;
     ctx.translate(lx(gx(g)), FOOT());
+    if (g.held) {   // 被拎起来：离地一点，以头顶为支点左右晃
+      const ht = now() - g.held.t0, st = c.sprites.stand * k, up = Math.min(1, ht / 0.12);
+      ctx.translate(0, -14 * k * up - st * 0.92);
+      ctx.rotate(Math.sin(ht * 9) * 0.09 * up + (g.held.vx || 0));
+      ctx.translate(0, st * 0.92);
+    }
     if (g.lean) { ctx.translate((g.lean.dx || 0) * g.face * k, 0); ctx.rotate((g.lean.angle || 0) * g.face); }
     ctx.scale(g.face * k * (g.sq ? g.sq.x : 1), k * (g.sq ? g.sq.y : 1));
     ctx.drawImage(im, sx, sy, a.fw, a.fh, a.ox / K - BX, a.oy / K - BY, a.fw / K, a.fh / K);
@@ -224,6 +231,11 @@
     const t = now(), dtR = t - last, dt = Math.min(0.05, dtR); last = t;   // 精灵时间走墙钟（和特效对齐，掉帧也不落后）；走路 / 滑动用限幅后的 dt
     const dpr = fit();
     for (const g of guests.values()) {
+      if (g.held) {   // 2.1：被拖着时剧本的走路 / 滑动 / 动作全部暂停，松手再接着来
+        g.held.vx *= 0.85;
+        if (g.bubs) for (const [sl, b] of g.bubs) if (b.until && t > b.until) { b.el.remove(); g.bubs.delete(sl); }
+        continue;
+      }
       if (g.walk) {
         const d = g.walk.to - g.x, step = g.walk.speed * k * dt;
         if (Math.abs(d) <= step) { g.x = g.walk.to; const w = g.walk; g.walk = null; setClip(g, 'idle'); api.event({ type: 'arrived', gid: g.gid }); if (w.then) w.then(); }
@@ -322,6 +334,16 @@
       guests.set(c.gid, g); setClip(g, c.clip || 'idle');
     },
     play: (c) => { const g = guests.get(c.gid); if (!g) return; if (c.face) g.face = c.face; setClip(g, c.clip, c); },
+    // 2.1：拖客人 = 拎起来。on：暂停剧本里的走路 / 动作，画成定格 + 晃；off：把拖动的偏移并进位置，从新位置接着走（走路的目标不变 → 自动重新找路）
+    hold: (c) => {
+      const g = guests.get(c.gid); if (!g) return;
+      if (c.on) { if (!g.held) { g.held = { t0: now(), vx: 0 }; g.prev = null; } return; }
+      if (!g.held) return;
+      g.x = gx(g); user.delete(g.gid); g.held = null;
+      if (c.to != null && g.walk) g.walk.to = c.to;
+      if (g.walk) { g.face = g.walk.to > g.x ? 1 : -1; if (g.clip !== 'walk') setClip(g, 'walk', { rate: g.rate }); }
+      api.event({ type: 'released', gid: g.gid, x: g.x, walking: !!g.walk });
+    },
     face: (c) => { const g = guests.get(c.gid); if (g) g.face = c.face; },
     walk: (c) => {
       const g = guests.get(c.gid); if (!g) return;
@@ -380,9 +402,18 @@
     }
     return best ? { gid: best.gid, cid: best.cid } : null;
   }
-  function nudge(gid, dx) { const g = guests.get(gid); if (!g) return; const v = (user.get(gid) || 0) + dx, lim = rect.width; user.set(gid, Math.max(-lim, Math.min(lim, v))); }
+  function nudge(gid, dx) {
+    const g = guests.get(gid); if (!g) return;
+    const lim = rect.width, base = g.x, cur = user.get(gid) || 0;
+    const v = Math.max(-lim, Math.min(lim, cur + dx));
+    // 不拖出舞台：画的位置留在 [40, 宽 - 40] 里
+    const x = Math.max(rect.x + 40 * kp, Math.min(rect.x + rect.width - 40 * kp, base + v));
+    user.set(gid, x - base);
+    if (g.held) g.held.vx = Math.max(-0.25, Math.min(0.25, (g.held.vx || 0) - dx * 0.004));   // 甩的方向带一点惯性摆
+  }
+  function heldOf(gid) { const g = guests.get(gid); return !!(g && g.held); }
   function posOf(gid) { const g = guests.get(gid); return g ? { x: gx(g), foot: rect.y + FOOT(), face: g.face, cid: g.cid } : null; }
-  return { init, cmd, setOpts, stop, hit, nudge, posOf, get running() { return running; }, guests, get fxs() { return fxs; } };
+  return { init, cmd, setOpts, stop, hit, nudge, posOf, heldOf, get running() { return running; }, guests, get fxs() { return fxs; } };
   }
   window.NaiwaGuestStage = { create };
 })();

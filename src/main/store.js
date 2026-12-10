@@ -34,6 +34,15 @@ const DEFAULTS = {
   satiety: { value: 70, last: 0 },   // 2.0：饱食度 0–100（见 shared/satiety.js）
   stats: {},             // 2.0：互动统计（见 shared/achievements.js）
   achievements: {},      // 2.0：已解锁成就 id → 解锁时间
+  reminders: {           // 2.1：提醒（间隔单位：分钟；规则见 shared/reminders.js）
+    water: { on: true, every: 60 },
+    sit: { on: true, every: 50 },
+    onlyWork: true,
+    pomo: { focus: 25, rest: 5 },
+    bossKey: { on: true, key: 'Control+Alt+B' },
+    dash: true,
+  },
+  moyuArchive: {},       // 2.1：摸鱼按日归档 { 'YYYY-MM-DD': { n, sec, paid, pay } }
   salary: {
     monthlySalary: 10000,
     workDaysPerMonth: 21.75,
