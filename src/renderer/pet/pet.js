@@ -1718,7 +1718,7 @@ api.onShot(async (cmd) => {
     const t = init.visitTest, kind = t.replace(/[+!]$/, ''), o = { test: true };
     if (t.endsWith('+')) { o.intimate = true; o.weapons = true; } if (t.endsWith('!')) o.avenge = true;
     visits.begin(kind, o);
-  }, 4000);
+  }, init.visitAt || 4000);
   if (init.guestClickTest) setTimeout(() => {   // 调试：真的在客人身上按一下（走完整的命中 → 菜单链路）
     const g = [...stg.layer.guests.keys()][0], p = g && stg.layer.posOf(g); if (!p) return console.log('[guestclick] nobody');
     const r = { x: p.x - (win.x - stg.off().x), y: p.foot - 110 * k - (win.y - stg.off().y) };
