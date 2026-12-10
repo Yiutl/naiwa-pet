@@ -172,3 +172,48 @@ test('M4 设置：贴边隐藏开关（R3）+ 客人大小 / 透明度 / 频率'
   assert.ok(/api\.set\(\{ guest: patch \}\)/.test(js));
   assert.ok(/sendPet\('pet:stageOpts', s\.guest\)/.test(read('src/main/main.js')), '改客人设置时舞台上的客人立刻跟着变');
 });
+
+// ---------- M5 行为：蹭蹭 / 求摸 / 红温 / 讨饭 ----------
+const Mood = require('../src/shared/mood.js');
+test('M5 心情决策：饿了先讨饭（饿扁了更勤），高亲密度隔一阵求摸，低亲密度有概率红温', () => {
+  const MIN = 60000, now = 100 * MIN;
+  assert.equal(Mood.next({ now, sat: 30, aff: 50, last: {} }), 'beg');
+  assert.equal(Mood.next({ now, sat: 30, aff: 50, last: { beg: now - 5 * MIN } }), null);
+  assert.equal(Mood.next({ now, sat: 10, aff: 50, last: { beg: now - 5 * MIN } }), 'beg', '饿扁了 5 分钟一次');
+  assert.equal(Mood.next({ now, sat: 30, aff: 50, last: { beg: now - 13 * MIN, snooze: now - 13 * MIN } }), null, '说了等会儿就多等 8 分钟');
+  assert.equal(Mood.next({ now, sat: 30, aff: 50, last: { beg: now - 21 * MIN, snooze: now - 21 * MIN } }), 'beg');
+  assert.equal(Mood.next({ now, sat: 30, aff: 90, last: { ask: now - 99 * MIN } }), 'beg', '饿了先讨饭，不撒娇');
+  assert.equal(Mood.next({ now, sat: 60, aff: 90, last: { ask: now - 26 * MIN } }), 'askPat');
+  assert.equal(Mood.next({ now, sat: 60, aff: 90, last: { ask: now - 10 * MIN } }), null);
+  assert.equal(Mood.next({ now, sat: 60, aff: 90, last: {} }), null, '刚启动不马上求');
+  assert.equal(Mood.next({ now, sat: 60, aff: 10, last: {}, rng: () => 0.1 }), 'red');
+  assert.equal(Mood.next({ now, sat: 60, aff: 10, last: {}, rng: () => 0.9 }), null);
+  assert.equal(Mood.next({ now, sat: 60, aff: 10, last: { red: now - MIN }, rng: () => 0 }), null);
+  assert.equal(Mood.next({ now, sat: 60, aff: 50, last: {}, rng: () => 0 }), null, '普通交情不闹');
+  const g = Mood.nextAskGap(() => 0.5); assert.ok(g >= 25 * MIN && g <= 45 * MIN);
+});
+test('M5 蹭蹭：高亲密度 + 停留 1.2 秒 + 冷却 90 秒；低亲密度点头多半红温', () => {
+  assert.ok(Mood.nuzzleOk({ aff: 70, hoverMs: 1300, now: 1e6, last: 0 }));
+  assert.ok(!Mood.nuzzleOk({ aff: 60, hoverMs: 3000, now: 1e6, last: 0 }));
+  assert.ok(!Mood.nuzzleOk({ aff: 90, hoverMs: 800, now: 1e6, last: 0 }));
+  assert.ok(!Mood.nuzzleOk({ aff: 90, hoverMs: 3000, now: 1e6, last: 1e6 - 30000 }));
+  assert.equal(Mood.headReaction(10, () => 0.1), 'angry'); assert.equal(Mood.headReaction(50, () => 0.1), 'sideEye');
+});
+test('M5 接线：讨饭 / 求摸用两个按钮的气泡；蹭蹭往鼠标那边、记亲密度；红温冒气 + 脸红；成就等说完话再报', () => {
+  const p = pet();
+  assert.ok(/function askChoice\(title, yesLabel, noLabel/.test(p) && /askChoice\(line\(starving \? 'starving' : 'hungry'\) \|\| '饭呢。', '投喂', '等会儿'\)/.test(p));
+  assert.ok(/askChoice\(line\('ask:pat'\) \|\| '摸一下。就一下。', '摸摸', '不要'\)/.test(p));
+  assert.ok(/function nuzzle\(\)/.test(p) && /api\.affect\('nuzzle'\)/.test(p) && /mirror: dir < 0/.test(p));
+  assert.ok(/function redFace\(\)/.test(p) && /drawSteam/.test(p) && /drawFlush/.test(p));
+  assert.ok(/if \(!SHOT\) moodTick\(\);/.test(p) && /achvQueue/.test(p));
+  assert.ok(/say: null \}\);\n  const ok = await askChoice/.test(p), '求的时候动作不自带台词（不会把按钮盖掉）');
+  const html = read('src/renderer/pet/index.html'); assert.ok(html.includes('shared/mood.js') && html.includes('shared/satiety.js'));
+});
+test('M5 台词：讨饭 / 饿扁 / 蹭蹭 / 求摸 / 红温都有，而且是奶蛙的调调（短、平）', () => {
+  const L = JSON.parse(read('src/shared/lines.json')).lines;
+  for (const on of ['hungry', 'starving', 'beg:later', 'feed:full', 'nuzzle', 'ask:pat', 'ask:no', 'ask:yes', 'mood:low']) {
+    const ls = L.filter((l) => l.on === on); assert.ok(ls.length >= 3, on);
+    for (const l of ls) assert.ok(l.t.length <= 18, l.t);
+  }
+  assert.ok(L.some((l) => l.on === 'hungry' && l.t === '饭呢。'));
+});

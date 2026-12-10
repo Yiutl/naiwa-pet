@@ -757,6 +757,7 @@ window.addEventListener('mousemove', (e) => {
     hoverUntil = now + 2500;
     if (!hoverStart) hoverStart = now;
     if (!resting && Math.random() < 0.05) poke();
+    if (!hoverFired && current && current.name === 'idle' && !eatMode && !resting && !visiting && window.NaiwaMood.nuzzleOk({ aff: affValue(), hoverMs: now - hoverStart, now: Date.now(), last: moodLast.nuzzle })) { hoverFired = true; poke(); nuzzle(); }   // 2.0 高亲密度：蹭蹭
     if (!hoverFired && now - hoverStart > 2600 && current && current.name === 'idle' && !eatMode && !resting) { hoverFired = true; poke(); play('tiltSmile', { say: line('hover') || '嘿嘿。' }); }
   } else { hoverStart = 0; hoverFired = false; }
   if (down && !drag && !eatMode && Math.hypot(e.screenX - down.sx, e.screenY - down.sy) > 6) beginDrag(down.grab);
@@ -781,6 +782,94 @@ window.addEventListener('contextmenu', (e) => {
   if (hitE(e)) { e.preventDefault(); api.contextMenu(); }
   else { const g = guestAtE(e); if (g) { e.preventDefault(); onGuestClick(g); } }
 });
+
+// ---------- 2.0 心情：蹭蹭 / 求摸 / 红温 / 讨饭 ----------
+const moodLast = { beg: 0, ask: Date.now(), red: 0, snooze: 0, nuzzle: 0 };
+let askGap = window.NaiwaMood.nextAskGap();
+function satNow() { return window.NaiwaSatiety.current(settings && settings.satiety, clockNow()).value; }
+/** 气泡里两个按钮；返回 true / false / null（超时） */
+function askChoice(title, yesLabel, noLabel, ms = 15000) {
+  return new Promise((resolve) => {
+    bubbleText.textContent = title; bubbleExtra.innerHTML = '';
+    const row = document.createElement('div'); row.className = 'btns';
+    const yes = document.createElement('button'); yes.className = 'hit yes'; yes.textContent = yesLabel;
+    const no = document.createElement('button'); no.className = 'hit no'; no.textContent = noLabel;
+    row.append(yes, no); bubbleExtra.append(row);
+    bubble.classList.add('ask'); bubble.classList.remove('sleep');
+    bubble.hidden = false; clearTimeout(bubbleTimer);
+    let done = false;
+    const fin = (v) => { if (done) return; done = true; clearTimeout(to); hideBubble(); setSolid(false); resolve(v); };
+    const to = setTimeout(() => fin(null), ms);
+    yes.onclick = () => fin(true); no.onclick = () => fin(false);
+    if (autoConfirm) setTimeout(() => (autoConfirm === 'no' ? no : yes).click(), 1800);   // 自动化测试用
+  });
+}
+const achvQueue = [];
+function moodTick() {
+  if (achvQueue.length && bubble.hidden && !eatMode && !drag && (!current || ['idle', 'walk'].includes(current.name) || Date.now() - achvQueue[0].t > 20000)) {   // 成就：等奶蛙说完话再报
+    const a = achvQueue.shift(); say(`……得了个东西。\n「${a.name}」`, 3200, { force: true }); return;
+  }
+  if (!settings || !idleish() || visiting || edgeState || !bubble.hidden || (current && current.name !== 'idle')) return;
+  const now = Date.now();
+  const what = window.NaiwaMood.next({ now, sat: satNow(), aff: affValue(), last: moodLast, askGap });
+  if (what === 'beg') beg(now);
+  else if (what === 'askPat') askPat(now);
+  else if (what === 'red') { moodLast.red = now; redFace(); }
+  else if (what === null && affValue() < 30) moodLast.red = Math.max(moodLast.red, now - window.NaiwaMood.RED_GAP + 60000);   // 掷过骰子没中：一分钟后再掷
+}
+async function beg(now) {
+  moodLast.beg = now; poke();
+  const sat = satNow(), starving = sat < 15;
+  play(starving ? 'chin' : 'tiltSmile', { say: null });
+  const ok = await askChoice(line(starving ? 'starving' : 'hungry') || '饭呢。', '投喂', '等会儿');
+  if (ok) interact('feed', { food: 'random' });
+  else if (ok === false) { moodLast.snooze = Date.now(); play('shrug', { say: line('beg:later') || '……哦。' }); }
+}
+async function askPat(now) {
+  moodLast.ask = now; askGap = window.NaiwaMood.nextAskGap(); poke();
+  play('wave', { say: null });
+  const ok = await askChoice(line('ask:pat') || '摸一下。就一下。', '摸摸', '不要');
+  if (ok) { interact('pat'); setTimeout(() => { if (bubble.hidden) say(line('ask:yes') || '……嗯。', 1800); }, 3800); }
+  else if (ok === false) play('sideEye', { say: line('ask:no') || '……哦。' });
+}
+/** 高亲密度：往鼠标那边蹭两下 + 冒心 */
+function nuzzle() {
+  moodLast.nuzzle = Date.now();
+  const dir = cursor && cursor.cx > -9000 && cursor.cx < petCenterX() ? -1 : 1;
+  hideBubble(); props = [];
+  addProp(2.2, (c, t) => drawHearts(c, BX + dir * 46, 96, t), 0.25);
+  start({
+    name: 'nuzzle', sprite: 'tiltSmile', mode: 'once', mirror: dir < 0,
+    fx: (t) => { const w = Math.max(0, Math.sin(Math.min(1, t / 1.6) * Math.PI)); return { rot: dir * 0.07 * w * Math.sin(t * 10), dx: dir * 10 * w, sqx: 1 + 0.03 * w, sqy: 1 - 0.03 * w }; },
+    say: line('nuzzle') || '蹭。', sayChance: 1, sayAt: 0.3, onEnd: () => idle(),
+  });
+  api.affect('nuzzle');
+}
+/** 低亲密度：红温（气鼓鼓 + 头顶冒气 + 脸红） */
+function redFace() {
+  hideBubble(); props = [];
+  addProp(2.4, (c, t) => drawSteam(c, BX, BY - STAND - 6, t));
+  addProp(2.4, (c, t) => drawFlush(c, lastHead.x, lastHead.y + 46, t));
+  play('angry', { say: line('mood:low') || '哼。' });
+}
+function drawSteam(c, x, y, t) {
+  c.save();
+  for (let i = 0; i < 4; i++) {
+    const tt = (t * 1.3 + i * 0.3) % 1.2, u = tt / 1.2, sd = i % 2 ? 1 : -1;
+    c.globalAlpha = Math.max(0, 0.9 - u) * Math.min(1, (2.4 - t) * 2);
+    c.fillStyle = '#FFFFFF'; outline(c, 1.4);
+    c.beginPath(); c.arc(x + sd * (24 + u * 16), y - u * 40, 6 + u * 8, 0, Math.PI * 2); c.fill(); c.stroke();
+  }
+  c.globalAlpha = Math.min(1, t * 4, (2.4 - t) * 2); c.strokeStyle = '#E23B3B'; c.lineWidth = 3; c.lineCap = 'round';
+  const mx = x + 36, my = y + 10;   // 怒筋
+  for (const [a, b] of [[[-8, -2], [-2, -2]], [[2, -8], [2, -2]], [[8, 2], [2, 2]], [[-2, 8], [-2, 2]]]) { c.beginPath(); c.moveTo(mx + a[0], my + a[1]); c.lineTo(mx + b[0], my + b[1]); c.stroke(); }
+  c.restore();
+}
+function drawFlush(c, x, y, t) {
+  c.save(); c.globalAlpha = 0.45 * Math.min(1, t * 3, (2.4 - t) * 2);
+  const g = c.createRadialGradient(x, y, 4, x, y, 70); g.addColorStop(0, 'rgba(255,60,60,0.9)'); g.addColorStop(1, 'rgba(255,60,60,0)');
+  c.fillStyle = g; c.beginPath(); c.ellipse(x, y, 70, 34, 0, 0, Math.PI * 2); c.fill(); c.restore();
+}
 
 // 2.0：点客人 → 弹菜单（导演决定有哪些选项）
 function onGuestClick(g) {
@@ -809,6 +898,7 @@ function onClick(part) {
     if (isDouble) return play('mabu', { say: Math.random() < 0.5 ? '哈！' : null });
     if (p === 'belly' && bellyLevel >= 3 && settings.bellyHint !== false) return play('shock', { say: line('belly:hint') || '肚子……满了。右键「吐出来」。' });
     if (p === 'belly') return play('laugh', { say: Math.random() < 0.6 ? '哟齁齁齁' : (line('click') || '哟齁齁齁') });
+    if (p === 'head' && window.NaiwaMood.headReaction(affValue()) === 'angry') return redFace();   // 2.0 低亲密度：点头就红温
     if (p === 'head') return play('sideEye', { say: Math.random() < 0.45 ? '……哦。' : (line('click') || '……哦。') });
     return play(pick(['thumb', 'wave', 'laugh']));
   }, 270);
@@ -1508,6 +1598,7 @@ function frame(now) {
     if (!SHOT && !resting && rest.tick(clockNow(), settings.restMinutes, busyNow()) === 'rest') goRest();
     if (busyNow()) poke();
     if (!SHOT && visits && settings.visits !== false) visits.tick();
+    if (!SHOT) moodTick();
   }
   requestAnimationFrame(frame);
 }
@@ -1609,7 +1700,7 @@ api.onShot(async (cmd) => {
     frogCover: (ms) => { coverFrom = performance.now(); coverUntil = coverFrom + ms; dirty = true; },
   });
   api.onAchv && api.onAchv((list) => {   // 2.0 成就解锁：奶蛙平淡地报一声
-    (list || []).forEach((a, i) => setTimeout(() => say(`……得了个东西。\n「${a.name}」`, 3200, { force: true }), 1600 + i * 3600));
+    for (const a of list || []) achvQueue.push({ ...a, t: Date.now() });
   });
   api.onGuestChoose && api.onGuestChoose((c) => { if (c && visits) visits.choose(c.gid, c.act); });
   api.onEdge && api.onEdge(onEdge);
