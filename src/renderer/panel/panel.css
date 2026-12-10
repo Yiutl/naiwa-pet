@@ -154,3 +154,24 @@ kbd { font: 700 12px var(--num); padding: 2px 7px; border: 1.5px solid var(--ink
 .aff-val { font-variant-numeric: tabular-nums; font-weight: 700; }
 .aff-track { height: 10px; margin: 8px 0 6px; border: 2px solid var(--ink); border-radius: 8px; background: #fff; overflow: hidden; }
 .aff-fill { height: 100%; width: 40%; background: linear-gradient(90deg, #ff9fb4, #ff6f91); transition: width .4s; }
+/* 2.0 奶蛙属性页 */
+#view-pet .aff:first-child { margin-top: 2px; }
+.sat-fill { background: linear-gradient(90deg, #ffd36b, #f6a93b); }
+.sat-fill[data-level="hungry"] { background: linear-gradient(90deg, #ffc78a, #f08a3c); }
+.sat-fill[data-level="starving"] { background: linear-gradient(90deg, #ff9f8a, #e2553b); }
+.feed-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 8px; }
+.feed-row button { border: 2px solid var(--ink); border-radius: 10px; background: var(--butter-2); padding: 6px 4px; font: inherit; font-weight: 700; cursor: pointer; box-shadow: 2px 2px 0 var(--ink); }
+.feed-row button:hover { background: var(--butter); }
+.feed-row button:active { transform: translate(2px, 2px); box-shadow: none; }
+.feed-row small { font-weight: 400; color: var(--ink-2); }
+.achv, .stats { margin: 14px 0 4px; padding: 10px 14px 12px; background: var(--card); border: 2px solid var(--ink); border-radius: 12px; }
+.achv-grid { list-style: none; margin: 10px 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.achv-grid li { border: 1.5px solid var(--ink); border-radius: 9px; padding: 6px 7px; min-width: 0; background: #fff; }
+.achv-grid li b { display: block; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.achv-grid li small { display: block; font-size: 11px; color: var(--ink-2); line-height: 1.3; }
+.achv-grid li.on { background: var(--butter-2); box-shadow: 2px 2px 0 var(--ink); }
+.achv-grid li.off { opacity: .55; border-style: dashed; }
+.facts-stats { grid-template-columns: repeat(3, 1fr); row-gap: 10px; }
+.facts-stats dd { font-size: 17px; }
+.row.sm { margin-top: 10px; }
+.row.sm .label, .row.sm label { font-size: 13px; }

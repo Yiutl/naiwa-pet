@@ -20,7 +20,9 @@
   function showTab(tab) {
     for (const b of document.querySelectorAll('.tabs button')) b.setAttribute('aria-selected', String(b.dataset.tab === tab));
     $('view-wage').hidden = tab !== 'wage';
+    $('view-pet').hidden = tab !== 'pet';
     $('view-settings').hidden = tab !== 'settings';
+    if (tab === 'pet') fillPet();
     document.querySelector('.panel-body').scrollTop = 0;
   }
   for (const b of document.querySelectorAll('.tabs button')) b.addEventListener('click', () => showTab(b.dataset.tab));
@@ -153,6 +155,42 @@
   }
   for (const b of $('s-rest').children) b.onclick = async () => { settings = await api.set({ restMinutes: +b.dataset.v }); fillSettings(); };
   $('s-rest-custom').addEventListener('change', async (e) => { const v = Math.round(+e.target.value); if (v >= 1 && v <= 600) { settings = await api.set({ restMinutes: v }); fillSettings(); } });
+  // 2.0 客人设置
+  const setGuest = async (patch) => { settings = await api.set({ guest: patch }); fillSettings(); };
+  for (const b of $('s-gscale').children) b.onclick = () => setGuest({ scale: +b.dataset.v });
+  for (const b of $('s-gfreq').children) b.onclick = () => setGuest({ freq: b.dataset.v });
+  $('s-galpha').addEventListener('input', (e) => {
+    const v = +e.target.value; $('s-galpha-v').textContent = v + '%';
+    clearTimeout(saveTimer); saveTimer = setTimeout(() => api.set({ guest: { opacity: v / 100 } }), 80);
+  });
+  $('s-edge').addEventListener('change', async (e) => { settings = await api.set({ edgeHide: e.target.checked }); });
+  // 2.0 奶蛙属性页
+  for (const b of $('feedRow').children) b.onclick = () => { api.feed && api.feed(b.dataset.food); };
+  const STAT_SHOW = [['feeds', '投喂'], ['pats', '摸头'], ['tickles', '挠痒痒'], ['photos', '拍照'], ['eats', '喂文件'], ['punches', '挨打'], ['visits', '朋友来串门'], ['hi5s', '和客人击掌'], ['hugs', '和客人贴贴'], ['nuzzles', '被蹭'], ['days', '一起过了（天）']];
+  const SAT_NOTE = { starving: '饿扁了。它在盯着你。', hungry: '饿了。它会来讨饭。', ok: '还行。每小时会饿一点。', full: '饱饱的。再喂它会说「饱了。」' };
+  function fillPet() {
+    if (!settings) return;
+    const Sat = window.NaiwaSatiety, Ach = window.NaiwaAchievements;
+    const sv = Math.round(Sat.current(settings.satiety, Date.now() + clockOffset).value), lv = Sat.level(sv);
+    $('satVal').textContent = sv + ' / 100'; $('satLabel').textContent = Sat.LEVEL_LABEL[lv];
+    $('satFill').style.width = sv + '%'; $('satFill').dataset.level = lv; $('satBar').setAttribute('aria-valuenow', String(sv));
+    $('satNote').textContent = SAT_NOTE[lv];
+    const got = settings.achievements || {}, grid = $('achvGrid');
+    const key = JSON.stringify(got);
+    if (grid.dataset.key !== key) {
+      grid.dataset.key = key; grid.innerHTML = '';
+      for (const a of Ach.LIST) {
+        const li = document.createElement('li'); li.className = got[a.id] ? 'on' : 'off';
+        const b = document.createElement('b'); b.textContent = got[a.id] ? a.name : '？？？';
+        const sm = document.createElement('small'); sm.textContent = a.desc;
+        li.title = got[a.id] ? `${a.name}：${a.desc}（${new Date(got[a.id]).toLocaleDateString()}）` : a.desc;
+        li.append(b, sm); grid.append(li);
+      }
+    }
+    $('achvCount').textContent = `${Ach.LIST.filter((a) => got[a.id]).length} / ${Ach.LIST.length}`;
+    const st = Ach.stats(settings.stats), dl = $('statList'); dl.innerHTML = '';
+    for (const [k, l] of STAT_SHOW) { const d = document.createElement('div'); const dt = document.createElement('dt'); dt.textContent = l; const dd = document.createElement('dd'); dd.textContent = String(st[k]); d.append(dt, dd); dl.append(d); }
+  }
   const toggles = { 's-wear': 'wear', 's-chip': 'showWageChip', 's-hidden': 'hidden', 's-startup': 'launchAtStartup', 's-ctx': 'contextMenu' };
   for (const [id, key] of Object.entries(toggles)) $(id).addEventListener('change', async (e) => { settings = await api.set({ [key]: e.target.checked }); });
   $('s-jp').addEventListener('change', async (e) => { settings = await api.set({ salary: { jpHoliday: e.target.checked } }); tick(); });
@@ -171,7 +209,12 @@
     $('s-jp').checked = settings.salary.jpHoliday !== false; $('s-eatconfirm').checked = !settings.skipEatConfirm;
     $('s-visits').checked = settings.visits !== false;
     $('s-intimate').checked = settings.intimate !== false;
-    fillAff();
+    fillAff(); if (!$('view-pet').hidden) fillPet();
+    const g = settings.guest || {};
+    for (const b of $('s-gscale').children) b.setAttribute('aria-checked', String(Math.abs(+b.dataset.v - (g.scale || 1)) < 0.01));
+    for (const b of $('s-gfreq').children) b.setAttribute('aria-checked', String(b.dataset.v === (g.freq || 'follow')));
+    if (document.activeElement !== $('s-galpha')) { const ga = Math.round((g.opacity == null ? 1 : g.opacity) * 100); $('s-galpha').value = ga; $('s-galpha-v').textContent = ga + '%'; }
+    $('s-edge').checked = settings.edgeHide !== false;
     $('s-belly').checked = settings.bellyHint !== false; $('s-outfit').value = settings.outfit || 'auto';
     const v = Math.round((settings.opacity || 1) * 100);
     $('s-opacity').value = v; $('s-opacity-v').textContent = v + '%';
@@ -193,11 +236,12 @@
     if ($('hd-hint')) {
       $('hd-hint').textContent = init.hdSprites
         ? '画面清晰度：已加载高清精灵包（与 1.4 / 1.5 同级）。'
-        : '画面清晰度：当前是安装包里的压缩版，会有点模糊。把 NaiwaPet-HD-Sprites-1.6.1.zip 解压到 %APPDATA%\\NaiwaPet\\ 或安装目录（解压后应出现 sprites-hd 文件夹），或把 zip 直接放到这两个位置后重新打开奶蛙，即可恢复原清晰度。';
+        : '画面清晰度：当前是安装包里的压缩版，会有点模糊。把 NaiwaPet-HD-Sprites-' + init.version + '.zip 解压到 %APPDATA%\\NaiwaPet\\ 或安装目录（解压后应出现 sprites-hd 文件夹），或把 zip 直接放到这两个位置后重新打开奶蛙，即可恢复原清晰度。';
     }
     buildFreq(); fillForm(); fillSettings(); tick();
     showTab(new URLSearchParams(location.search).get('tab') || 'wage');
     setInterval(tick, 250);
+    setInterval(() => { if (!$('view-pet').hidden) fillPet(); }, 30000);
     api.onSettings((s) => { settings = s; fillSettings(); tick(); });
   })();
 })();

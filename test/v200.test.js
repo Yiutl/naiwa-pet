@@ -151,3 +151,24 @@ test('M3 接线：主进程投喂先结算饱食度；亲密度事件同时记�
   const A = require('../src/shared/affection.js');
   const a = A.apply({ value: 50, last: 0, neglect: 0, day: '', dayGain: 0 }, 'hug', Date.now()); assert.equal(a.value, 52);
 });
+
+// ---------- M4 设置页重排 ----------
+test('M4 独立的「奶蛙」属性页：亲密度（从工资条搬过来）+ 饱食度 + 投喂按钮 + 成就 + 统计', () => {
+  const h = read('src/renderer/panel/index.html'), js = read('src/renderer/panel/panel.js');
+  assert.ok(h.includes('data-tab="pet"') && h.includes('id="view-pet"'));
+  const wage = h.slice(h.indexOf('id="view-wage"'), h.indexOf('id="view-pet"'));
+  assert.ok(!wage.includes('id="aff"'), '工资条里不再放亲密度');
+  const pv = h.slice(h.indexOf('id="view-pet"'), h.indexOf('id="view-settings"'));
+  for (const id of ['id="aff"', 'id="sat"', 'id="feedRow"', 'id="achvGrid"', 'id="statList"']) assert.ok(pv.includes(id), id);
+  for (const f of ['bottle', 'cookie', 'melon']) assert.ok(pv.includes(`data-food="${f}"`));
+  assert.ok(h.includes('shared/satiety.js') && h.includes('shared/achievements.js'));
+  assert.ok(/function fillPet\(\)/.test(js) && /Sat\.current\(settings\.satiety/.test(js) && /Ach\.LIST/.test(js));
+  assert.ok(/ipcMain\.on\('panel:feed'/.test(read('src/main/main.js')) && /createPanel\('pet'\)/.test(read('src/main/main.js')));
+});
+test('M4 设置：贴边隐藏开关（R3）+ 客人大小 / 透明度 / 频率', () => {
+  const h = read('src/renderer/panel/index.html'), js = read('src/renderer/panel/panel.js');
+  assert.ok(h.includes('id="s-edge"') && /edgeHide: e\.target\.checked/.test(js) && /\$\('s-edge'\)\.checked = settings\.edgeHide !== false/.test(js));
+  for (const id of ['s-gscale', 's-galpha', 's-gfreq']) assert.ok(h.includes(`id="${id}"`), id);
+  assert.ok(/api\.set\(\{ guest: patch \}\)/.test(js));
+  assert.ok(/sendPet\('pet:stageOpts', s\.guest\)/.test(read('src/main/main.js')), '改客人设置时舞台上的客人立刻跟着变');
+});

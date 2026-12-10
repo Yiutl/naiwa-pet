@@ -407,6 +407,7 @@ function rebuildTrayMenu() {
     { label: s.hidden ? '叫奶蛙出来' : '让奶蛙躲起来', accelerator: 'Ctrl+Alt+N', click: () => updateSettings({ hidden: !s.hidden }) },
     { label: moyuOn ? '摸完了（结束摸鱼）' : '开始摸鱼', accelerator: 'Ctrl+Alt+M', click: toggleMoyu },
     { label: '摸鱼工资…', click: () => createPanel('wage') },
+    { label: '奶蛙属性…', click: () => createPanel('pet') },
     { label: '设置…', click: () => createPanel('settings') },
     { type: 'separator' },
     { label: '活跃度', submenu: freqItems },
@@ -447,6 +448,7 @@ function petContextMenu() {
     { type: 'separator' },
     { label: moyuOn ? '摸完了' : '开始摸鱼', click: toggleMoyu },
     { label: '摸鱼工资…', click: () => createPanel('wage') },
+    { label: '奶蛙属性…', click: () => createPanel('pet') },
     { label: '设置…', click: () => createPanel('settings') },
     { label: '活跃度', submenu: Object.entries(FREQ_PRESETS).map(([k, v]) => ({ label: v.label, type: 'radio', checked: s.freq === k, click: () => updateSettings({ freq: k }) })) },
     { label: '让奶蛙做个动作', submenu: actionItems() },
@@ -702,6 +704,7 @@ function setupIpc() {
   ipcMain.on('panel:minimize', () => panel && panel.minimize());
   ipcMain.on('app:quit', () => app.quit());
   ipcMain.on('pet:play', (_e, a) => sendPet('pet:play', a));
+  ipcMain.on('panel:feed', (_e, food) => { if (Sat.FOODS[food] != null) { edgeExit('menu', true); sendPet('pet:interact', { name: 'feed', food }); } });
   // ----- v1.5 奶家人 -----
   ipcMain.handle('chars:get', () => characters);
   ipcMain.handle('pet:stage', (_e, on) => (on ? stageOn() : (stageOff('close'), null)));
@@ -739,6 +742,7 @@ app.whenReady().then(async () => {
   dropWatch();
   registerShortcuts();
   applySettings(null);
+  if (process.env.NAIWA_PANEL) setTimeout(() => createPanel(process.env.NAIWA_PANEL), 1500);   // 调试 / 截图用
   if (!settings().firstRunDone) {
     store.set({ firstRunDone: true });
     setTimeout(() => sendPet('pet:play', { name: 'wave', say: '报告！奶蛙就位。' }), 1500);

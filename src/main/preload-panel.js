@@ -7,6 +7,7 @@ contextBridge.exposeInMainWorld('naiwa', {
   close: () => ipcRenderer.send('panel:close'),
   minimize: () => ipcRenderer.send('panel:minimize'),
   quit: () => ipcRenderer.send('app:quit'),
+  feed: (food) => ipcRenderer.send('panel:feed', food),   // 2.0 属性页的投喂按钮
   play: (name, say) => ipcRenderer.send('pet:play', { name, say }),
   onSettings: (cb) => ipcRenderer.on('settings', (_e, d) => cb(d)),
   onTab: (cb) => ipcRenderer.on('panel:tab', (_e, d) => cb(d)),
