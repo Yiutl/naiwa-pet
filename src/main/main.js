@@ -26,8 +26,8 @@ const BASE_W = 420, BASE_H = 480;
 // Linux 上 forward 鼠标事件不可用，整窗可点；Windows/macOS 透明处点穿
 const CLICK_THROUGH = !SHOT_DIR && process.platform !== 'linux';
 
-app.commandLine.appendSwitch('enable-unsafe-swiftshader');
-app.commandLine.appendSwitch('lang', 'zh-CN'); // 没有独显/驱动异常时也能跑 WebGL
+// 2.0：不再打开 SwiftShader（只用 Canvas 2D；安装包里也删掉了它，见 build-res/afterpack.js）
+app.commandLine.appendSwitch('lang', 'zh-CN');
 if (process.platform === 'win32') app.setAppUserModelId('com.valthoniss.naiwapet');
 if (SHOT_DIR) app.setPath('userData', path.join(require('os').tmpdir(), 'naiwa-shot-' + process.pid));
 else if (process.env.NAIWA_USERDATA) app.setPath('userData', process.env.NAIWA_USERDATA);   // 测试用
@@ -57,6 +57,7 @@ function loadLines() {
 let dropHot = false, lastIgnore = true;
 let cursorTimer = null, dragTimer = null, dragOffset = null;
 let edge = null, edgeAnim = null, posSaveT = null, fakeCursor = null;   // fakeCursor：只给 NAIWA_EDGETEST 用   // 1.7.0 贴边隐藏状态 / 位置记忆
+let stage = null;                // 2.0 内存方案 1：来访时奶蛙窗口变成整条“舞台”，{ rect, off }
 let freeMove = false;            // 吃文件时允许从屏幕外走进来
 let petReady = false;
 const eatQueue = [];
@@ -112,6 +113,8 @@ function toggleMoyu() {
 
 // ---------- 窗口 ----------
 function petSize() { const k = settings().scale || 1; return { w: Math.round(BASE_W * k), h: Math.round(BASE_H * k) }; }
+/** 奶蛙“本体”窗口矩形（2.0 舞台模式下是大窗口里的一块，见 stage） */
+function petBounds() { if (stage) return { x: stage.rect.x + stage.off.x, y: stage.rect.y + stage.off.y, width: petSize().w, height: petSize().h }; return pet.getBounds(); }
 function sendPet(ch, data) { if (pet && !pet.isDestroyed()) pet.webContents.send(ch, data); }
 
 function createPet() {
@@ -471,14 +474,16 @@ function statItem(p) {
 }
 // Windows 上窗口是“点穿”的：拖着文件靠近时没有 mousemove，所以主进程轮询鼠标，一进到奶蛙身体范围就让窗口能接收拖放
 
+const Drop = require('./dropzone');
+const dz = Drop.create();
 function dropWatch() {
   if (!CLICK_THROUGH) return;
   setInterval(() => {
     if (!pet || pet.isDestroyed() || !pet.isVisible() || dragTimer) return;
-    const c = screen.getCursorScreenPoint(), b = pet.getBounds(), a = petAnchor(), pad = 12;
-    const inside = c.x >= b.x + a.x - pad && c.x <= b.x + a.x + a.width + pad && c.y >= b.y + a.y - pad && c.y <= b.y + a.y + a.height + pad;
-    if (inside && !dropHot) { dropHot = true; pet.setIgnoreMouseEvents(false); }
-    else if (!inside && dropHot) { dropHot = false; if (lastIgnore) pet.setIgnoreMouseEvents(true, { forward: true }); }
+    const act = Drop.tick(dz, Drop.inside(screen.getCursorScreenPoint(), petBounds(), petAnchor(), 12));
+    dropHot = dz.hot;
+    if (act === 'enable') pet.setIgnoreMouseEvents(false);
+    else if (act === 'disable' && lastIgnore) pet.setIgnoreMouseEvents(true, { forward: true });
   }, 120);
 }
 
@@ -554,6 +559,10 @@ function setupIpc() {
     pumpEat();
   });
   ipcMain.handle('pet:init', () => ({ settings: settings(), bounds: pet.getBounds(), presets: FREQ_PRESETS, shot: !!SHOT_DIR, lines: loadLines(), clockOffset, dropTest: process.env.NAIWA_DROP || '', autoConfirm: process.env.NAIWA_AUTOCONFIRM || '', visitTest: process.env.NAIWA_VISIT || '', weaponSeq: process.env.NAIWA_WEAPONS || '', duoSeq: process.env.NAIWA_DUO || '', debug: !!process.env.NAIWA_DEBUG, hdPetBase: Hd.status().petBase, hdOnly: process.env.NAIWA_HD_ONLY !== '0', hdSprites: Hd.status().active, edge: edge ? { side: edge.side, phase: edge.phase, workArea: edge.wa } : null }));
+  ipcMain.on('pet:plainHover', () => {   // R1：透明处的普通移动 → 撤销“接收拖放”的临时可点
+    if (!pet || !CLICK_THROUGH) return;
+    if (Drop.plainHover(dz) === 'disable') { dropHot = false; if (lastIgnore) pet.setIgnoreMouseEvents(true, { forward: true }); }
+  });
   ipcMain.on('pet:setIgnore', (_e, ignore) => {
     if (!pet || !CLICK_THROUGH) return;
     lastIgnore = !!ignore;

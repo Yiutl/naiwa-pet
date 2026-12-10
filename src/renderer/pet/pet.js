@@ -429,20 +429,21 @@ function wakeUp(then, opts = {}) {
   start({ name: 'wake', rate: 1.1, say: t, sayChance: 1, sayAt: 0.5, onEnd: () => (then ? then() : idle(rand(2, 4))) });
 }
 // 1.7.0 惊醒：被戳醒 / 被叫醒时——一激灵弹起来（wake 前 11 帧快放 + 抖 + 跳），头上炸“！”，鼻涕泡破掉，落地抱头（shock 后半段），再回待机
-const STARTLE_END = 10;
+// 2.0 R6：衔接帧按剪影重合度选（art/startle20.py）：wake 第 18 帧 ↔ shock 第 7 帧 IoU 0.82（原来 10 ↔ 6 只有 0.32，会“跳”一下）
+const STARTLE_END = 18, STARTLE_LAND = 7;
 function startle(then) {
   const nowS = performance.now() / 1000;
   props = props.filter((p) => !p.snore);
   addProp(0.35, (c, t) => drawPop(c, SNORE.x - 10, SNORE.y - 6, t / 0.35));
   const head = () => ({ x: lastHead.x, y: lastHead.y });
   start({
-    name: 'startle', sprite: 'wake', mode: 'once', rate: 2.4,
+    name: 'startle', sprite: 'wake', mode: 'once', rate: 3.0,
     fx: (t) => { const j = Math.max(0, 1 - t / 0.5); return { dy: -18 * Math.sin(Math.min(1, t / 0.42) * Math.PI), rot: Math.sin(t * 60) * 0.05 * j }; },
     update: (_dt, t) => {
-      if (current.frame >= STARTLE_END || t > 0.9) {
+      if (current.frame >= STARTLE_END || t > 0.95) {
         const hp = head();
         addProp(1.1, (c, tt) => drawBang(c, hp.x, hp.y - 18, tt));
-        start({ name: 'startleLand', sprite: 'shock', frame: 6, rate: 1.35,
+        start({ name: 'startleLand', sprite: 'shock', frame: STARTLE_LAND, rate: 1.35,
           fx: (tt) => { const u = Math.max(0, 1 - tt / 0.22); return { sqy: 1 - 0.08 * u, sqx: 1 + 0.06 * u }; },
           say: line('startle') || '！！谁！', sayChance: 1, sayAt: 0.15,
           onEnd: () => (then ? then() : idle(rand(2, 4))) });
@@ -507,7 +508,7 @@ function extraTick(c) {
   cd.phase = cdn.phase;
   const nowP = performance.now();
   if (cdn.phase === 'final') cd.endAt = clockNow() + c.leftSec * 1000; else cd.finalStarted = false;
-  if (cdn.phase !== 'none' && resting && !SHOT) wakeUp();
+  // 2.0 R7：倒计时不再叫醒睡觉的奶蛙（下班那一刻才轻轻叫醒，见 checkMode）
   if (cdn.phase === 'final' && !cd.finalStarted && !SHOT_FREEZE()) {
     cd.finalStarted = true; cd.lastAct = nowP;
     if (idleish()) play('sideEye', { say: line('countdown:final') || '倒数！' });
@@ -568,9 +569,11 @@ function checkMode(force) {
   mode = c.mode;
   document.body.dataset.mode = mode;
   if (debug) console.log('[mode]', prev, '→', mode, c.status, c.part);
+  if (resting && prev && next0(prev, mode, c) && !SHOT) { wakeUp(() => play('laugh', { say: line('countdown:zero') || '下班！！哟齁齁齁' })); return; }
   if (prev == null || resting || eatMode || drag || frozen) return;
   onModeChange(prev, mode, c);
 }
+function next0(prev, next, c) { return next === 'off' && (prev === 'work' || prev === 'moyu') && c.status === 'after'; }
 function onModeChange(prev, next, c) {
   if (next === 'off') {
     const zero = (prev === 'work' || prev === 'moyu') && c.status === 'after';
@@ -733,6 +736,7 @@ function hitAt(x, y) {
   const stY = y / k - STAGE_Y;
   return stY < HEAD_LINE ? 'head' : 'belly';
 }
+let plainT = 0;
 function setSolid(v) { if (v !== solid) { solid = v; api.setIgnore(!v); } }
 
 window.addEventListener('mousemove', (e) => {
@@ -740,6 +744,7 @@ window.addEventListener('mousemove', (e) => {
   const overUi = !!(e.target && e.target.closest && e.target.closest('.hit'));
   setSolid(!!part || overUi || !!drag || !!down);
   const now = performance.now();
+  if (!solid && now - plainT > 200) { plainT = now; api.plainHover && api.plainHover(); }   // R1
   if (part) {
     hoverUntil = now + 2500;
     if (!hoverStart) hoverStart = now;
@@ -1165,7 +1170,8 @@ function drawBelly() {
 // ---- 1.4：衣柜（帽子 / 头饰，跟着每帧检测到的眼睛走；没检测到眼睛的帧就不画，和墨镜一样）----
 // 1.7.0：manifest 里每个动作的每一格都有 eyes（art/eyes17.py：检测 + 头部模板跟踪补全），白名单只按“姿势适不适合戴”来定
 const HAT_OK = new Set(['idle', 'walk', 'sideEye', 'shh', 'thumb', 'tiltSmile', 'chin', 'squat', 'wave', 'salute', 'point', 'shrug', 'dangle', 'laugh', 'mabu', 'stretch', 'pose',
-  'nap', 'pat', 'poke', 'tickle', 'angry', 'shock', 'feed', 'eat', 'selfie', 'scratch', 'punch', 'slap']);
+  'nap', 'pat', 'poke', 'tickle', 'angry', 'shock', 'feed', 'eat', 'selfie', 'scratch', 'punch', 'slap',
+  'umbOpen', 'umbFloat', 'umbLand', 'wake']);   // 2.0 R4：撑伞、起床 / 惊醒也戴着
 function drawOutfit() {
   if (!settings || !lastPose || eatMode || resting) return;
   const id = frozen && frozen.outfit ? frozen.outfit : currentOutfit();
@@ -1224,19 +1230,14 @@ function drawHat(c, id) {
 
 // ---- 模式小道具：上班挂工牌，摸鱼戴墨镜（跟着每帧检测到的眼睛位置走）----
 const BADGE_OK = new Set(['idle', 'walk', 'sideEye', 'salute', 'tiltSmile', 'thumb', 'wave', 'point', 'shrug', 'laugh', 'shh', 'chin', 'pose', 'stretch', 'nap', 'pat',
-  'poke', 'tickle', 'angry', 'shock', 'feed', 'eat', 'selfie', 'scratch', 'punch', 'slap', 'squat', 'mabu']);
+  'poke', 'tickle', 'angry', 'shock', 'feed', 'eat', 'selfie', 'scratch', 'punch', 'slap', 'squat', 'mabu', 'umbFloat', 'umbLand', 'wake']);
 const GLASSES_OK = new Set(['idle', 'walk', 'sideEye', 'shh', 'thumb', 'tiltSmile', 'chin', 'squat', 'wave', 'salute', 'point', 'shrug', 'dangle', 'laugh', 'nap', 'pat',
-  'poke', 'tickle', 'angry', 'shock', 'feed', 'eat', 'selfie', 'scratch', 'stretch', 'pose', 'punch', 'slap', 'mabu']);
+  'poke', 'tickle', 'angry', 'shock', 'feed', 'eat', 'selfie', 'scratch', 'stretch', 'pose', 'punch', 'slap', 'mabu', 'umbFloat', 'umbLand', 'wake']);
 function eyesAt(a, cell) {
-  const E = a && a.eyes; if (!E || !E.length) return null;
-  if (E[cell]) return E[cell];
-  // 兜底（旧 manifest / 个别空格）：在最近的前后两个已知格之间线性插值，只有一边就用那一边
-  let l = cell - 1, r = cell + 1;
-  while (l >= 0 && !E[l]) l--;
-  while (r < E.length && !E[r]) r++;
-  const L = l >= 0 ? E[l] : null, R = r < E.length ? E[r] : null;
-  if (L && R) { const u = (cell - l) / (r - l); return L.map((v, i) => v + (R[i] - v) * u); }
-  return L || R || null;
+  // 2.0 R4：眼距明显离群的格（检测 / 跟踪失误）先剔掉，再插值，帽子 / 墨镜 / 工牌就不会突然跳一下
+  if (!a || !a.eyes || !a.eyes.length) return null;
+  if (!a.eyesOk) a.eyesOk = window.NaiwaEyes.sanitize(a.eyes);
+  return window.NaiwaEyes.at(a.eyesOk, cell);
 }
 function drawWear() {
   if (!settings || settings.wear === false || !lastPose || eatMode || resting || frozen && !frozen.wear) return;

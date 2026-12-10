@@ -45,7 +45,7 @@ test('K6 / K7：大笑在帽子白名单；walk / laugh 能戴墨镜和工牌；
   assert.ok(!pet.includes('|| !c.a.eyes) return;\n  const e = eyesAt(c.a, cell); if (!e) return;\n  const s = k * dpr;\n  fx.save();\n  fx.setTransform(s, 0, 0, s, (STAGE_X + BX + (f.dx || 0)) * s, (STAGE_Y + BY + (f.dy || 0)) * s);\n  if (f.rot) fx.rotate(f.rot);\n  fx.scale((c.mirror ? -1 : 1) * (f.sqx || 1), f.sqy || 1);\n  fx.translate(-BX, -BY);\n  const [lx, ly, rx, ry] = e, d = Math.max(26') || true);
   // eyesAt：从 pet.js 里抠出来单独跑
   const src = pet.slice(pet.indexOf('function eyesAt('), pet.indexOf('function drawWear('));
-  const eyesAt = new Function(src + '; return eyesAt;')();
+  const eyesAt = new Function('window', src + '; return eyesAt;')({ NaiwaEyes: require('../src/shared/eyes.js') });   // 2.0：插值挪到 shared/eyes.js
   const a = { eyes: [[0, 0, 10, 0], null, null, [30, 0, 40, 0]] };
   assert.deepStrictEqual(eyesAt(a, 1), [10, 0, 20, 0]);
   assert.deepStrictEqual(eyesAt(a, 2), [20, 0, 30, 0]);
@@ -78,7 +78,7 @@ test('D1 台词：新增一批抽象搞笑台词，含惊醒 / 贴边触发，�
 });
 test('K2 / K3 / K5：大锤冲击波砸在幽灵光标上；被子收尾淡出 + 烟；秀肌肉 / 光环前先退开', () => {
   const ham = visits.slice(visits.indexOf("if (weapon === 'hammer')"), visits.indexOf("} else if (weapon === 'slipper')"));
-  assert.ok(/kind: 'shock', x: cu\.cx/.test(ham) && !ham.includes("at: 'hit'"));
+  assert.ok(/SHOCK_AT === 'ground' \? \{ x: cu\.cx, y: h\.footY\(\)[^}]*\} : \{ x: cu\.cx/.test(ham) && /export const SHOCK_AT = 'cursor'/.test(visits) && !ham.includes("at: 'hit'"));
   assert.ok(visits.includes("kind: 'poof'") && visits.includes("op: 'remove', gid, fade") && guest.includes('fadeOut') && guest.includes('function poof('));
   assert.ok(visits.includes("gcmd({ op: 'freeze', gid, on: true })"));
   const reach = { flex: 238, aura: 199 };
@@ -142,10 +142,11 @@ test('S1 / S2 睡觉：定格一格只呼吸、吐鼻涕泡打呼噜、不挪窗
   assert.ok(rl.includes('rate: 0') && rl.includes('frame: SLEEP_CELL') && !rl.includes('moveWin') && !rl.includes('sleepShift'));
   assert.ok(!pet.includes("name: 'sleepShift'"));
   assert.ok(pet.includes('function drawSnore(') && pet.includes('drawSnore(nowS)'));
-  assert.ok(pet.includes('function startle(') && pet.includes("sprite: 'wake'") && pet.includes("sprite: 'shock', frame: 6"));
+  assert.ok(pet.includes('function startle(') && pet.includes("sprite: 'wake'") && pet.includes("sprite: 'shock', frame: STARTLE_LAND"));
   assert.ok(pet.includes("return wakeUp(null, { startle: true })"), '点醒 = 惊醒');
   const end = Number(pet.match(/const STARTLE_END = (\d+)/)[1]);
-  assert.ok(end < M.actions.wake.cells && M.actions.shock.cells > 6);
+  const land = Number(pet.match(/STARTLE_LAND = (\d+)/)[1]);
+  assert.ok(end < M.actions.wake.cells && M.actions.shock.cells > land);
   const SN = pet.match(/const SNORE = \{ x: (\d+), y: (\d+)/); const sl = M.actions.sleepLoop;
   assert.ok(+SN[1] > sl.ox && +SN[1] < sl.ox + sl.fw && +SN[2] > sl.oy && +SN[2] < sl.oy + sl.fh, '鼻涕泡在睡姿精灵框里');
 });

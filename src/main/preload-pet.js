@@ -16,6 +16,7 @@ contextBridge.exposeInMainWorld('naiwa', {
   init: () => ipcRenderer.invoke('pet:init'),
   ready: () => ipcRenderer.send('pet:ready'),
   setIgnore: (v) => ipcRenderer.send('pet:setIgnore', v),
+  plainHover: () => ipcRenderer.send('pet:plainHover'),
   move: (x, y, free) => ipcRenderer.send('pet:move', { x, y, free: !!free }),
   freeMove: (v) => ipcRenderer.send('pet:freeMove', !!v),
   workArea: (pt) => ipcRenderer.invoke('pet:workArea', pt),

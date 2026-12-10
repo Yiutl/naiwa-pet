@@ -2,6 +2,8 @@
 // 通过 window.naiwa 的 guest* IPC 指挥 guest 条窗口里的渲染进程；奶蛙本体的动作由 pet.js 经 hooks 提供。
 const V = window.NaiwaVisit, Aff = window.NaiwaAffection, Chars = window.NaiwaCharacters;
 const ABORT = Symbol('abort');
+/** R5：大锤冲击波打在哪儿：'cursor' = 幽灵光标处（默认，1.7.0 起）；'ground' = 光标正下方的地面 */
+export const SHOCK_AT = 'cursor';
 
 export function createVisits(h) {
   const api = h.api;
@@ -210,7 +212,7 @@ export function createVisits(h) {
     void dk; void a;
     if (weapon === 'hammer') {
       const t = m('hit', 3.0); ghost(t, { style: 'blast' });
-      gcmd({ op: 'fx', kind: 'shock', x: cu.cx + 6 * k, y: cu.cy + 14 * k, delay: t, dur: 0.8 });   // 1.7.0：冲击波砸在幽灵光标上（原来在西格玛脚下）
+      { const at = SHOCK_AT === 'ground' ? { x: cu.cx, y: h.footY() - 4 * k } : { x: cu.cx + 6 * k, y: cu.cy + 14 * k }; gcmd({ op: 'fx', kind: 'shock', ...at, delay: t, dur: 0.8 }); }   // R5：位置由 SHOCK_AT 决定
       later(t, () => h.frogPlay('shock', { say: null }));
     } else if (weapon === 'slipper') {
       const t = m('release', 2.6), fl = 0.4;

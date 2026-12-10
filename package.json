@@ -39,9 +39,6 @@
       "target": [
         {
           "target": "nsis"
-        },
-        {
-          "target": "zip"
         }
       ]
     },
@@ -74,6 +71,10 @@
         "from": "art/hd-pack/安装说明-高清精灵.txt",
         "to": "安装说明-高清精灵.txt"
       }
-    ]
+    ],
+    "afterPack": "build-res/afterpack.js"
+  },
+  "allowScripts": {
+    "electron@33.4.11": true
   }
 }
