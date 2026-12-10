@@ -1643,6 +1643,296 @@
   {
    "t": "记仇本，又写了一页。",
    "on": "mood:low"
+  },
+  {
+   "t": "喝水。不喝会变成奶蛙干。",
+   "on": "remind:water"
+  },
+  {
+   "t": "{min}分钟了。水呢。",
+   "on": "remind:water"
+  },
+  {
+   "t": "你是仙人掌吗。喝水。",
+   "on": "remind:water"
+  },
+  {
+   "t": "咕嘟时间到。",
+   "on": "remind:water"
+  },
+  {
+   "t": "水杯在哭。我听见了。",
+   "on": "remind:water"
+  },
+  {
+   "t": "喝一口。就一口。我看着。",
+   "on": "remind:water"
+  },
+  {
+   "t": "好。湿润了。",
+   "on": "remind:water:done"
+  },
+  {
+   "t": "咕嘟。我也算喝了。",
+   "on": "remind:water:done"
+  },
+  {
+   "t": "水分达标。",
+   "on": "remind:water:done"
+  },
+  {
+   "t": "很好。继续当一个湿的人。",
+   "on": "remind:water:done"
+  },
+  {
+   "t": "……那我十分钟后再来烦你。",
+   "on": "remind:water:later"
+  },
+  {
+   "t": "行。我记着。",
+   "on": "remind:water:later"
+  },
+  {
+   "t": "干着吧你。",
+   "on": "remind:water:later"
+  },
+  {
+   "t": "坐了{min}分钟了。屁股要长根了。",
+   "on": "remind:sit"
+  },
+  {
+   "t": "起来。我先来。",
+   "on": "remind:sit"
+  },
+  {
+   "t": "你坐成雕像了。动一下。",
+   "on": "remind:sit"
+  },
+  {
+   "t": "久坐警报。奶蛙示范一下。",
+   "on": "remind:sit"
+  },
+  {
+   "t": "腰在报警。我替它说的。",
+   "on": "remind:sit"
+  },
+  {
+   "t": "你也起来动一下？",
+   "on": "remind:sit:ask"
+  },
+  {
+   "t": "到你了。",
+   "on": "remind:sit:ask"
+  },
+  {
+   "t": "我做完了。你呢。",
+   "on": "remind:sit:ask"
+  },
+  {
+   "t": "好。我们都是会动的生物了。",
+   "on": "remind:sit:done"
+  },
+  {
+   "t": "可以。腰谢谢你。",
+   "on": "remind:sit:done"
+  },
+  {
+   "t": "动了。今天的你比雕像强。",
+   "on": "remind:sit:done"
+  },
+  {
+   "t": "……那我十五分钟后再来。",
+   "on": "remind:sit:later"
+  },
+  {
+   "t": "行。屁股是你的。",
+   "on": "remind:sit:later"
+  },
+  {
+   "t": "我先替你练了。",
+   "on": "remind:sit:later"
+  },
+  {
+   "t": "一。二。三。……够了。",
+   "on": "exercise:pushup"
+  },
+  {
+   "t": "俯卧撑。地板很凉。",
+   "on": "exercise:pushup"
+  },
+  {
+   "t": "哼。哼。哼。",
+   "on": "exercise:pushup"
+  },
+  {
+   "t": "单杠哪来的。别管。",
+   "on": "exercise:pullup"
+  },
+  {
+   "t": "上——去——",
+   "on": "exercise:pullup"
+  },
+  {
+   "t": "引体向上。下巴过杠了。算。",
+   "on": "exercise:pullup"
+  },
+  {
+   "t": "左。右。弯腰。",
+   "on": "exercise:bend"
+  },
+  {
+   "t": "拉一拉。会变长吗。",
+   "on": "exercise:bend"
+  },
+  {
+   "t": "摸到脚了。差不多。",
+   "on": "exercise:bend"
+  },
+  {
+   "t": "伸——展——",
+   "on": "exercise:stretch"
+  },
+  {
+   "t": "拉伸一下。",
+   "on": "exercise:stretch"
+  },
+  {
+   "t": "嘎吱。",
+   "on": "exercise:stretch"
+  },
+  {
+   "t": "番茄熟了。休息{min}分钟。",
+   "on": "remind:pomoFocusEnd"
+  },
+  {
+   "t": "专注结束。你刚才很像个人。",
+   "on": "remind:pomoFocusEnd"
+  },
+  {
+   "t": "叮。歇会儿。",
+   "on": "remind:pomoFocusEnd"
+  },
+  {
+   "t": "{min}分钟休息。别刷手机。……算了刷吧。",
+   "on": "remind:pomoFocusEnd"
+  },
+  {
+   "t": "休息完了。再来一个番茄？",
+   "on": "remind:pomoRestEnd"
+  },
+  {
+   "t": "回来了。番茄还要吗。",
+   "on": "remind:pomoRestEnd"
+  },
+  {
+   "t": "歇够了。继续？",
+   "on": "remind:pomoRestEnd"
+  },
+  {
+   "t": "开始。{min}分钟。我不说话。……尽量。",
+   "on": "remind:pomoStart"
+  },
+  {
+   "t": "番茄开种。",
+   "on": "remind:pomoStart"
+  },
+  {
+   "t": "专注。我守着。",
+   "on": "remind:pomoStart"
+  },
+  {
+   "t": "刚才的番茄熟了。你不在。",
+   "on": "remind:pomoLate"
+  },
+  {
+   "t": "番茄自己熟了。",
+   "on": "remind:pomoLate"
+  },
+  {
+   "t": "……喝水。",
+   "on": "remind:peek"
+  },
+  {
+   "t": "……起来动动。",
+   "on": "remind:peek"
+  },
+  {
+   "t": "……番茄好了。",
+   "on": "remind:peek"
+  },
+  {
+   "t": "……走了？",
+   "on": "boss:back"
+  },
+  {
+   "t": "安全。",
+   "on": "boss:back"
+  },
+  {
+   "t": "刚才什么都没发生。",
+   "on": "boss:back"
+  },
+  {
+   "t": "下班！！！",
+   "on": "dash"
+  },
+  {
+   "t": "冲！！",
+   "on": "dash"
+  },
+  {
+   "t": "不加班！！！",
+   "on": "dash"
+  },
+  {
+   "t": "公文包！走！",
+   "on": "dash"
+  },
+  {
+   "t": "……忘了。我住这。",
+   "on": "dash:back"
+  },
+  {
+   "t": "跑完了。明天见。……我还在。",
+   "on": "dash:back"
+  },
+  {
+   "t": "回来了。没地方去。",
+   "on": "dash:back"
+  },
+  {
+   "t": "西装。我是成年人了。",
+   "on": "outfit",
+   "outfit": "suit"
+  },
+  {
+   "t": "今天谈个几亿的项目。",
+   "on": "outfit",
+   "outfit": "suit"
+  },
+  {
+   "t": "领带勒脖子。值得。",
+   "on": "outfit",
+   "outfit": "suit"
+  },
+  {
+   "t": "饮咗茶未。",
+   "on": "outfit",
+   "outfit": "laoguang"
+  },
+  {
+   "t": "背心。拖鞋。人生。",
+   "on": "outfit",
+   "outfit": "laoguang"
+  },
+  {
+   "t": "老广出街。",
+   "on": "outfit",
+   "outfit": "laoguang"
+  },
+  {
+   "t": "西装先脱了。运动要穿背心。……我没有背心。",
+   "on": "exercise:undress"
   }
  ]
 }

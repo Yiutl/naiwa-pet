@@ -70,6 +70,9 @@ const POSES = [
   { file: '83-假日', name: 'wave', f: 0.4, say: '今天是勤労感謝の日，休息。' },
   { file: '84-拖文件-问', name: 'idle', f: 0, say: '吃这个？' },
   { file: '82-肚子0对照', name: 'idle', f: 0, belly: 0 },
+  // 2.1 衣服贴合检查：NAIWA_SHOT_ONLY=fit
+  ...['suit', 'laoguang', 'cap', 'straw', 'halloween', 'newyear', 'sakura', 'santa'].flatMap((o) => [['idle', 0], ['walk', 0.3], ['laugh', 0.3], ['mabu', 0.5], ['squat', 0.5], ['wave', 0.45], ['shrug', 0.5], ['pullup', 0.55], ['bend', 0.35], ['dash', 0.9], ['dashRun', 0.4], ['chin', 0.5]]
+    .map(([n, f]) => ({ file: `fit-${o}-${n}`, name: n, f, outfit: o }))),
 ];
 // v1.3 预览：撑伞飘落 / 休息→点醒 / 三种模式的台词（假时钟：2026-12-02 周三）
 const DAY = '2026-12-02T';

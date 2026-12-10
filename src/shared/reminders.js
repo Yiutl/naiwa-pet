@@ -22,6 +22,7 @@
   const BOSS_KEYS = ['Control+Alt+B', 'Control+Shift+Space', 'Control+Alt+Z', 'Alt+`'];
   const MERGE_MS = 2 * MIN, GAP_MS = 60000, RETRY_MS = 45000, AWAY_MS = 5 * MIN, ACTIVE_MS = 2 * MIN;
   const SNOOZE = { water: 10 * MIN, sit: 15 * MIN };
+  const PENDING_MS = 3 * MIN;
 
   function cfgOf(s) {
     const r = (s && s.reminders) || {};
@@ -75,6 +76,11 @@
    * 同时处理：久坐在用户离开时清零、番茄钟段落结束。
    */
   function tick(st, cfg, now, ctx) {
+    // 渲染进程一直没回话（窗口被藏 / 崩了重开）：3 分钟后按“稍后”重排，别让这条提醒永远停在 null
+    if (st.pending && now - st.pending.at > PENDING_MS) {
+      for (const k of st.pending.kinds) if ((k === 'water' || k === 'sit') && cfg[k].on && st.due[k] == null) st.due[k] = now + SNOOZE[k];
+      st.pending = null;
+    }
     if (ctx.idleMs >= AWAY_MS && st.due.sit != null && cfg.sit.on) st.due.sit = Math.max(st.due.sit, now + cfg.sit.every * MIN - ctx.idleMs);   // 起来过了：从离开那刻起重新算
     const kinds = [];
     if (st.pomo && now >= st.pomo.end) kinds.push(st.pomo.phase === 'focus' ? 'pomoFocusEnd' : 'pomoRestEnd');
@@ -118,5 +124,5 @@
     return st;
   }
   function fmtLeft(ms) { const s = Math.ceil(ms / 1000), m = Math.floor(s / 60); return `${m}:${String(s % 60).padStart(2, '0')}`; }
-  return { DEFAULTS, CHOICES, BOSS_KEYS, MERGE_MS, GAP_MS, RETRY_MS, AWAY_MS, ACTIVE_MS, SNOOZE, cfgOf, create, reschedule, gate, tick, ack, pomoStart, pomoStop, pomoLeft, fmtLeft };
+  return { PENDING_MS, DEFAULTS, CHOICES, BOSS_KEYS, MERGE_MS, GAP_MS, RETRY_MS, AWAY_MS, ACTIVE_MS, SNOOZE, cfgOf, create, reschedule, gate, tick, ack, pomoStart, pomoStop, pomoLeft, fmtLeft };
 });

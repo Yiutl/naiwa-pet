@@ -70,3 +70,9 @@ body.dropover #c { filter: drop-shadow(0 0 10px rgba(255,200,60,.95)); }
 @keyframes gpop { from { opacity: 0; scale: 0.85; } to { opacity: 1; scale: 1; } }
 @media (prefers-reduced-motion: reduce) { #gbubbles .b { animation: none; } }
 body.staged #stage { inset: auto; left: 0; top: 0; z-index: 5; }
+/* 2.1 番茄钟小药丸：头顶上方（工资小条在时排在它上面） */
+#pomoPill { position: absolute; left: 50%; transform: translateX(-50%); white-space: nowrap; pointer-events: none;
+  background: #E2543B; color: #FFF4E0; border-radius: 999px; padding: calc(3px * var(--k)) calc(9px * var(--k));
+  font-size: calc(12px * var(--k)); font-weight: 700; font-variant-numeric: tabular-nums;
+  font-family: "Bahnschrift", "DIN Alternate", "Microsoft YaHei UI", "Noto Sans CJK SC", sans-serif; box-shadow: 0 1px 0 rgba(0,0,0,.18); }
+#pomoPill.rest { background: #5E8C4A; }

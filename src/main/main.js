@@ -773,7 +773,7 @@ function setupIpc() {
   ipcMain.on('aff:event', (_e, ev) => affect(ev));
   ipcMain.handle('pet:feed', (_e, o) => feedPet(o && o.food, o && o.by));
   // ----- 2.1 提醒 / 番茄钟 / 老板键 -----
-  ipcMain.on('remind:ack', (_e, a) => { if (timers && a) { timers.ack(String(a.kind), String(a.result)); if (a.result === 'done') affect(a.kind === 'water' ? 'drink' : a.kind === 'sit' ? 'exercise' : 'pomo'); } });
+  ipcMain.on('remind:ack', (_e, a) => { if (timers && a) { timers.ack(String(a.kind), String(a.result)); if (a.result === 'done') { const ev = { water: 'drink', sit: 'exercise', pomoFocusEnd: 'pomo' }[a.kind]; if (ev) affect(ev); } } });
   ipcMain.on('pet:event', (_e, ev) => { if (['dash', 'dressUp'].includes(ev)) affect(ev); });
   ipcMain.on('pet:state', (_e, st) => timers && timers.setRenderer(st));
   ipcMain.on('pomo:start', () => timers && timers.pomoStart());

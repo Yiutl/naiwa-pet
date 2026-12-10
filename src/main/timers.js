@@ -7,7 +7,7 @@ function create(o) {
   let cfg = R.cfgOf(o.settings());
   const st = R.create(o.nowMs());
   R.reschedule(st, cfg, o.nowMs(), null);
-  let renderer = { busy: false, sleeping: false };
+  let renderer = { busy: false, sleeping: false }, ready = false;   // ready：渲染进程第一次报状态之后才发提醒（启动时发出去会丢）
   let boss = false, timer = null;
   const debug = !!process.env.NAIWA_DEBUG;
 
@@ -17,6 +17,7 @@ function create(o) {
   }
   function pomoInfo() { return st.pomo ? { phase: st.pomo.phase, end: st.pomo.end === Infinity ? null : st.pomo.end, round: st.pomo.round } : null; }
   function tick() {
+    if (!ready) return;
     const now = o.nowMs();
     const ctx = context();
     const r = R.tick(st, cfg, now, ctx);
@@ -57,7 +58,7 @@ function create(o) {
   return {
     start, tick, settingsChanged, ack, pomoStart, pomoStop, pomoLabel, pomoInfo,
     get cfg() { return cfg; }, get state() { return st; },
-    setRenderer(s) { renderer = { busy: !!(s && s.busy), sleeping: !!(s && s.sleeping) }; },
+    setRenderer(s) { renderer = { busy: !!(s && s.busy), sleeping: !!(s && s.sleeping) }; ready = true; },
     get boss() { return boss; }, setBoss(v) { boss = !!v; },
   };
 }

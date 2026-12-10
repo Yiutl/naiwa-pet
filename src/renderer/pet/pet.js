@@ -2,6 +2,7 @@
 import M from './sprites/manifest.js';
 import { createVisits } from './visits.js';
 import { createStage } from './stage.js';
+import { createRemind } from './remind.js';
 
 const api = window.naiwa;
 const S = window.NaiwaSalary;
@@ -227,10 +228,10 @@ function play(name, opts = {}) {
     return start({ name: 'nap', hold: opts.dur || rand(8, 14) * lazy, sleep: true, onEnd: opts.onEnd || idle });
   }
   if (!M.actions[name]) return idle();
-  if (name === 'squat') return start({ name: 'squat', hold: rand(3, 6), say: opts.say ?? ['……', '在想事情。', '发呆中。'], sayChance: 0.6, sayAt: 1.5, onEnd: opts.onEnd || idle });
+  if (name === 'squat') return start({ name: 'squat', hold: rand(3, 6), say: opts.say ?? ['……', '在想事情。', '发呆中。'], sayChance: 0.6, sayAt: 1.5, onEnd: opts.onEnd || idle, onAbort: opts.onAbort });
   const SAY = { laugh: '哟齁齁齁', sideEye: '……哦。', angry: '哼。', shrug: '那咋了。', thumb: '可以。', mabu: '哈！', chin: '饭呢。', wave: '嗨～',
     shh: '嘘。', stretch: '拉伸一下。', pose: '我摆好了。', tiltSmile: '嘿嘿。', slap: '清醒了。', selfie: '今日份奶蛙。', scratch: '嗯？', salute: '报到！' };
-  start({ name, mirror: opts.mirror || false, say: opts.say !== undefined ? opts.say : SAY[name], sayChance: opts.say ? 1 : 0.45, onEnd: opts.onEnd || idle });
+  start({ name, mirror: opts.mirror || false, say: opts.say !== undefined ? opts.say : SAY[name], sayChance: opts.say ? 1 : 0.45, sayAt: opts.sayAt, onEnd: opts.onEnd || idle, onAbort: opts.onAbort });
 }
 
 function idle(dur) {
@@ -397,7 +398,7 @@ function onEdge(e) {
 }
 
 // ---------- 休息（长时间没人理它）----------
-function busyNow() { return visiting || !!edgeState || eatMode || cd.phase !== 'none' || !!drag || !!frozen || !!down || (current && ['fall', 'land', 'umbOpen', 'umbFloat', 'umbLand', 'eat', 'point', 'wake', 'sleepIn', 'startle', 'startleLand'].includes(current.name)); }
+function busyNow() { return dashing || (remind && remind.running) || !!edgeState || eatMode || cd.phase !== 'none' || !!drag || !!frozen || !!down || (current && ['fall', 'land', 'umbOpen', 'umbFloat', 'umbLand', 'eat', 'point', 'wake', 'sleepIn', 'startle', 'startleLand'].includes(current.name)); }
 function goRest() {
   if (eatMode || drag) return;
   resting = true;
@@ -523,7 +524,7 @@ function extraTick(c) {
   // 衣柜：换季 / 手动换衣服时说一句
   const o = currentOutfit() || 'none';
   if (lastOutfit === undefined) { lastOutfit = o; if (o !== 'none' && !SHOT) setTimeout(() => { if (idleish()) play('pose', { say: line('outfit') }); }, 3500); }
-  else if (o !== lastOutfit) { lastOutfit = o; poke(); if (idleish() || resting) { const go = () => play('pose', { say: line('outfit') }); resting ? wakeUp(go) : go(); } }
+  else if (o !== lastOutfit) { lastOutfit = o; poke(); if (o !== 'none' && api.event) api.event('dressUp'); if (idleish() || resting) { const go = () => play('pose', { say: line('outfit') }); resting ? wakeUp(go) : go(); } }
 }
 function SHOT_FREEZE() { return !!frozen; }
 function countdownAct(c, cdn) {
@@ -578,7 +579,7 @@ function next0(prev, next, c) { return next === 'off' && (prev === 'work' || pre
 function onModeChange(prev, next, c) {
   if (next === 'off') {
     const zero = (prev === 'work' || prev === 'moyu') && c.status === 'after';
-    if (zero) { cd.zeroUntil = performance.now() + 2200; cd.finalStarted = false; if (!SHOT) return play('laugh', { say: line('countdown:zero') || '下班！！哟齁齁齁' }); }
+    if (zero) { cd.zeroUntil = performance.now() + 2200; cd.finalStarted = false; if (!SHOT && !(settings.reminders && settings.reminders.dash === false) && dash()) return; if (!SHOT) return play('laugh', { say: line('countdown:zero') || '下班！！哟齁齁齁' }); }
     const t = line('enter:off');
     if (c.status === 'lunch') return play('chin', { say: t || '饭呢。' });
     return play('laugh', { say: t || '下班了。' });
@@ -595,7 +596,47 @@ function onMoyuToggle(on) {
   else play('thumb', { say: '摸完了。' });
 }
 
-function moveWin() { api.move(Math.round(win.x), Math.round(win.y), eatMode); }
+function moveWin() { api.move(Math.round(win.x), Math.round(win.y), eatMode || dashing); }
+
+// ---------- 2.1 下班公文包冲刺 ----------
+let dashing = false;
+const DASH_GO = 1.35;   // 冲刺起步片段里第 1.35 秒开始真正往前冲
+function canDash() { return !SHOT && !!M.actions.dash && !!M.actions.dashRun && !edgeState && !visiting && !eatMode && !resting && !drag && !frozen && !dashing; }
+function dash() {
+  if (!canDash()) return false;
+  dashing = true; hideBubble();
+  const dir = petCenterX() - wa.x < wa.width / 2 ? -1 : 1;   // 往近的那条边冲
+  const outX = dir > 0 ? wa.x + wa.width - sx(BX) + sx(SW) / 2 + 30 : wa.x - sx(BX) - sx(SW) / 2 - 30;
+  const fast = 620 * k;
+  let v = 0;
+  const step = (dt) => { v = Math.min(fast, v + fast * 2.2 * dt); win.x += dir * v * dt; moveWin(); return dir > 0 ? win.x >= outX : win.x <= outX; };
+  const fin = () => { dashing = false; };
+  say(line('dash') || '下班！！！', 1700, { force: true });
+  start({
+    name: 'dash', mirror: dir < 0,
+    update: (dt, t) => { if (t >= DASH_GO && step(dt)) return true; },
+    onAbort: fin,
+    onEnd: () => {
+      if (!dashing) return;
+      start({
+        name: 'dashRun', mode: 'loop', mirror: dir < 0, rate: 1.15, dur: 8,
+        update: (dt) => (step(dt) ? true : undefined),
+        onAbort: fin,
+        onEnd: async () => {
+          // 冲出屏幕 → 停一会儿 → 想起来自己住这儿，从同一边走回来
+          win.x = outX; moveWin(); start({ name: 'idle', mode: 'loop', dur: 1e9 });
+          await wait(2600);
+          if (!dashing) return;
+          win.y = groundY(); moveWin();
+          const inX = dir > 0 ? wa.x + wa.width - sx(BX) - rand(160, 380) * k : wa.x - sx(BX) + rand(160, 380) * k;
+          walkTo(inX, { onEnd: () => { fin(); moveWin(); play('shrug', { say: line('dash:back') || '……忘了。我住这。' }); } });
+          api.event && api.event('dash');
+        },
+      });
+    },
+  });
+  return true;
+}
 
 // ---------- 拖拽 ----------
 let drag = null;
@@ -1104,6 +1145,24 @@ async function leave(side, line) {
 }
 
 function playAsync(name, opts = {}) { return new Promise((res) => play(name, { ...opts, onEnd: res })); }
+/** 2.1：播一个动作，播完 / 被别的动作打断 / 超时都会 resolve（提醒流程用，不会卡死） */
+function playA(name, opts = {}) {
+  return new Promise((res) => {
+    let done = false; const fin = () => { if (!done) { done = true; clearTimeout(to); res(); } };
+    const to = setTimeout(fin, 20000);
+    play(name, { ...opts, onEnd: () => { fin(); }, onAbort: fin });
+  });
+}
+let remind = null, lastStateKey = '';
+function reportState() {
+  if (!api.state) return;
+  const st = { busy: !!(busyNow() || drag || eatMode), sleeping: !!(resting || sleeping) };
+  const key = st.busy + '/' + st.sleeping; if (key === lastStateKey) return; lastStateKey = key; api.state(st);
+}
+function placePill() {
+  const el = document.getElementById('pomoPill'); if (!el || el.hidden) return;
+  el.style.top = Math.max(4, sy(lastHead.y) - (chip.hidden ? 34 : 62) * k) + 'px';
+}
 function wait(ms) { return new Promise((r) => setTimeout(r, ms)); }
 
 // ---------- 互动（右键菜单） ----------
@@ -1292,13 +1351,93 @@ function drawBelly() {
 
 // ---- 1.4：衣柜（帽子 / 头饰，跟着每帧检测到的眼睛走；没检测到眼睛的帧就不画，和墨镜一样）----
 // 1.7.0：manifest 里每个动作的每一格都有 eyes（art/eyes17.py：检测 + 头部模板跟踪补全），白名单只按“姿势适不适合戴”来定
-const HAT_OK = new Set(['idle', 'walk', 'sideEye', 'shh', 'thumb', 'tiltSmile', 'chin', 'squat', 'wave', 'salute', 'point', 'shrug', 'dangle', 'laugh', 'mabu', 'stretch', 'pose',
+const HAT_OK = new Set(['pullup', 'bend', 'idle', 'walk', 'sideEye', 'shh', 'thumb', 'tiltSmile', 'chin', 'squat', 'wave', 'salute', 'point', 'shrug', 'dangle', 'laugh', 'mabu', 'stretch', 'pose',
   'nap', 'pat', 'poke', 'tickle', 'angry', 'shock', 'feed', 'eat', 'selfie', 'scratch', 'punch', 'slap',
   'umbOpen', 'umbFloat', 'umbLand', 'wake']);   // 2.0 R4：撑伞、起床 / 惊醒也戴着
+// ---- 2.1 衣服贴合（shared/outfit-fit.js）：每一格精灵按像素分出身体 / 肚皮 / 手脚，西装和背心给身体换色，人字拖按脚画；帽子按量出来的头顶 / 头宽放 ----
+const Fit = window.NaiwaOutfitFit;
+const BODY_SKIP = new Set(['pushup']);   // 侧身趴着：眼睛锚点不可靠，衣服先不画（做完俯卧撑再穿上）
+const fitCv = document.createElement('canvas'), fitCtx = fitCv.getContext('2d', { willReadFrequently: true });
+const fitCache = new Map();               // `${动作}|${格}|${倍数}|${衣服}` → { geo, ov, feet }（LRU）
+const FIT_BUDGET = 64e6;   // 衣服层缓存按字节算（一格 2x 大约 0.2–0.6MB）；只量头的条目几乎不占内存
+let fitBytes = 0;
+const entBytes = (e) => (e && e.ov ? e.ov.cv.width * e.ov.cv.height * 4 : 64);
+function bodyOutfit() {
+  if (!settings || eatMode) return null;
+  const id = frozen ? frozen.outfit || null : currentOutfit();
+  return id && Fit.BODY.has(id) ? id : null;
+}
+function cellGeom(a, cell, r) {
+  const e = eyesAt(a, cell); if (!e) return null;
+  const [lx, ly, rx, ry] = e, d = Math.max(20, Math.hypot(rx - lx, ry - ly));
+  const g = { mx: ((lx + rx) / 2 - a.ox) * r, my: ((ly + ry) / 2 - a.oy) * r, ux: (rx - lx) / d, uy: (ry - ly) / d, d: d * r };
+  const side = a.eyeSide && a.eyeSide[cell];
+  if (side) g.side = ((side[0] - a.ox) * r - g.mx) / g.d;   // 侧身：看得见的那只眼偏向哪边 = 脸朝哪边
+  return g;
+}
+function cellFit(c, cell, img, r, id) {
+  const key = `${c.sprite}|${cell}|${r}|${id || '-'}`;
+  let e = fitCache.get(key);
+  if (e) { fitCache.delete(key); fitCache.set(key, e); return e; }
+  const a = c.a; const g = cellGeom(a, cell, r); if (!g || !img) return null;
+  const W = a.fw * r, H = a.fh * r;
+  if (fitCv.width !== W || fitCv.height !== H) { fitCv.width = W; fitCv.height = H; } else fitCtx.clearRect(0, 0, W, H);
+  fitCtx.drawImage(img, (cell % a.cols) * W, Math.floor(cell / a.cols) * H, W, H, 0, 0, W, H);
+  let src; try { src = fitCtx.getImageData(0, 0, W, H).data; } catch (_) { return null; }
+  e = { geo: Fit.headGeo(src, W, H, g), ov: null, feet: [], g };
+  if (id && Fit.BODY.has(id) && !BODY_SKIP.has(c.sprite)) {
+    const p = Fit.paintBody(src, W, H, g, id);
+    e.feet = id === 'laoguang' ? p.feet : [];
+    if (p.box) {
+      const [x0, y0, x1, y1] = p.box, cv = document.createElement('canvas'); cv.width = x1 - x0; cv.height = y1 - y0;
+      const cc = cv.getContext('2d'); cc.putImageData(new ImageData(p.data, W, H), -x0, -y0, x0, y0, x1 - x0, y1 - y0);
+      if (id === 'suit') { cc.globalCompositeOperation = 'source-atop'; cc.translate(g.mx - x0, g.my - y0); cc.rotate(Math.atan2(g.uy, g.ux)); cc.scale(g.d, g.d); drawSuitFront(cc, g.side); }
+      e.ov = { cv, x0, y0 };
+    }
+  }
+  fitCache.set(key, e); fitBytes += entBytes(e);
+  while ((fitBytes > FIT_BUDGET || fitCache.size > 2000) && fitCache.size > 1) { const k0 = fitCache.keys().next().value; fitBytes -= entBytes(fitCache.get(k0)); fitCache.delete(k0); }
+  return e;
+}
+/** 衬衫 V 领 + 领带 + 西装领 + 扣子（U / V 局部坐标，眼距 = 1；只画在外套像素上 → 手挡在前面也没问题） */
+function drawSuitFront(c, side) {
+  const sx = side != null ? 0.55 : 1, ox = side != null ? Math.max(-0.9, Math.min(0.9, side * 1.5)) : 0;
+  c.translate(ox, 0); c.scale(sx, 1);
+  c.lineJoin = 'round'; c.lineCap = 'round';
+  c.fillStyle = '#F7F5EF'; c.beginPath(); c.moveTo(-0.46, 0.9); c.lineTo(0.46, 0.9); c.lineTo(0, 2.75); c.closePath(); c.fill();   // 衬衫
+  c.fillStyle = '#5A6C9C';   // 西装领（比外套亮一点）
+  for (const s of [-1, 1]) { c.beginPath(); c.moveTo(s * 0.46, 0.9); c.lineTo(s * 0.74, 1.55); c.lineTo(s * 0.5, 1.7); c.lineTo(s * 0.04, 2.8); c.lineTo(s * 0.06, 2.62); c.closePath(); c.fill(); }
+  c.fillStyle = '#C8323C'; c.beginPath(); c.moveTo(-0.13, 1.08); c.lineTo(0.13, 1.08); c.lineTo(0.09, 1.32); c.lineTo(-0.09, 1.32); c.closePath(); c.fill();   // 领带结
+  c.beginPath(); c.moveTo(-0.08, 1.3); c.lineTo(0.08, 1.3); c.lineTo(0.2, 2.55); c.lineTo(0, 2.85); c.lineTo(-0.2, 2.55); c.closePath(); c.fill();
+  c.strokeStyle = 'rgba(120,20,30,.55)'; c.lineWidth = 0.035; for (const y of [1.6, 1.95, 2.3]) { c.beginPath(); c.moveTo(-0.12, y); c.lineTo(0.12, y + 0.12); c.stroke(); }
+  c.strokeStyle = 'rgba(15,20,35,.7)'; c.lineWidth = 0.04; c.beginPath(); c.moveTo(0, 2.8); c.lineTo(0, 5.2); c.stroke();   // 门襟
+  c.fillStyle = '#1A2033'; for (const y of [3.3, 3.95]) { c.beginPath(); c.arc(0.1, y, 0.07, 0, Math.PI * 2); c.fill(); }
+  c.fillStyle = '#F7F5EF'; c.beginPath(); c.moveTo(-1.05, 1.75); c.lineTo(-0.72, 1.75); c.lineTo(-0.8, 1.95); c.closePath(); c.fill();   // 口袋巾
+}
+/** 人字拖：鞋底画在脚后面（destination-over），夹脚带画在脚面上 */
+function drawFlipFlops(g2, ent, a, r) {
+  for (const ft of ent.feet) {
+    const d = ent.g.d / r, x0 = a.ox - BX + ft.x0 / r, x1 = a.ox - BX + ft.x1 / r, yb = a.oy - BY + ft.y1 / r, w = x1 - x0;
+    g2.save(); g2.globalCompositeOperation = 'destination-over';
+    g2.fillStyle = '#2F7FD0'; g2.beginPath(); g2.roundRect(x0 - w * 0.08, yb - d * 0.12, w * 1.16, d * 0.2, d * 0.1); g2.fill();
+    g2.fillStyle = '#F2EFE4'; g2.beginPath(); g2.roundRect(x0 - w * 0.06, yb - d * 0.14, w * 1.12, d * 0.1, d * 0.05); g2.fill();
+    g2.restore();
+    const cx = (x0 + x1) / 2, yt = yb - (ft.y1 - ft.y0) / r * 0.55;
+    g2.strokeStyle = '#2F7FD0'; g2.lineWidth = Math.max(1.2, d * 0.09); g2.lineCap = 'round';
+    g2.beginPath(); g2.moveTo(x0 + w * 0.12, yb - d * 0.1); g2.quadraticCurveTo(cx, yt - d * 0.05, x1 - w * 0.12, yb - d * 0.1); g2.stroke();
+    g2.lineWidth = Math.max(1, d * 0.06); g2.beginPath(); g2.moveTo(cx, yt); g2.lineTo(cx, yb - d * 0.08); g2.stroke();
+  }
+}
+function drawBodyOutfit(g2, c, cell, img, r, id) {
+  const ent = cellFit(c, cell, img, r, id); if (!ent) return;
+  const a = c.a;
+  if (ent.ov) g2.drawImage(ent.ov.cv, a.ox - BX + ent.ov.x0 / r, a.oy - BY + ent.ov.y0 / r, ent.ov.cv.width / r, ent.ov.cv.height / r);
+  if (ent.feet.length) drawFlipFlops(g2, ent, a, r);
+}
 function drawOutfit() {
   if (!settings || !lastPose || eatMode || resting) return;
   const id = frozen && frozen.outfit ? frozen.outfit : currentOutfit();
-  if (!id || (frozen && !frozen.outfit)) return;
+  if (!id || (frozen && !frozen.outfit) || Fit.BODY.has(id)) return;
   const { c, cell, f } = lastPose;
   if (!HAT_OK.has(c.sprite) || (f.rot && Math.abs(f.rot) > 0.45) || !c.a.eyes) return;
   const e = eyesAt(c.a, cell); if (!e) return;
@@ -1310,7 +1449,13 @@ function drawOutfit() {
   fx.translate(-BX, -BY);
   const [lx, ly, rx, ry] = e, d = Math.max(26, Math.hypot(rx - lx, ry - ly));
   fx.translate((lx + rx) / 2, (ly + ry) / 2); fx.rotate(Math.atan2(ry - ly, rx - lx) * 0.8); fx.scale(d / 33, d / 33);   // 之后一律用“眼距=33”的局部坐标
-  fx.translate(0, 10); drawHat(fx, id);
+  fx.translate(0, 10);
+  if (id !== 'santa') {   // 2.1：除了圣诞帽，按这一格量出来的头顶高度 / 头宽重新放（侧身、仰头、低头都贴着头）
+    const ent = lastPose.img ? cellFit(c, cell, lastPose.img, lastPose.r, null) : null;
+    const ft = Fit.hatFit(ent && ent.geo);
+    fx.translate(0, ft.dy); fx.scale(ft.sx, 1);
+  }
+  drawHat(fx, id);
   fx.restore();
 }
 function drawHat(c, id) {
@@ -1555,8 +1700,10 @@ function draw(now) {
   const f = c.fx ? c.fx(c.t || 0) : {};
   const fading = now < fadeUntil;
   const hi = hdOnly ? sheets2[c.sprite] : (wantHi() ? sheets2[c.sprite] : null);
-  lastPose = { c, cell, f };
-  const key = `${c.sprite}|${cell}|${c.mirror}|${f.rot || 0}|${f.sqx || 1}|${f.sqy || 1}|${f.dx || 0}|${f.dy || 0}|${k}|${hi ? 2 : 1}`;
+  const img = hi || sheets[c.sprite], r0 = hi ? 2 : 1;
+  lastPose = { c, cell, f, img, r: r0 };
+  const oid = bodyOutfit();
+  const key = `${c.sprite}|${cell}|${c.mirror}|${f.rot || 0}|${f.sqx || 1}|${f.sqy || 1}|${f.dx || 0}|${f.dy || 0}|${k}|${hi ? 2 : 1}|${oid || ''}`;
   if (!dirty && !fading && key === lastKey) return;
   lastKey = key; dirty = false;
   ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -1573,6 +1720,7 @@ function draw(now) {
   // 2x 表（站立 512px）在 DPR×大小 > 1 时使用；源矩形按 2 倍取，目标仍是 1x 舞台单位
   const r = hi ? 2 : 1;
   ctx.drawImage(hi || sheets[c.sprite], colN * a.fw * r, rowN * a.fh * r, a.fw * r, a.fh * r, a.ox - BX, a.oy - BY, a.fw, a.fh);
+  if (oid) drawBodyOutfit(ctx, c, cell, img, r, oid);   // 2.1 西装 / 老广：和精灵同一个变换，直接盖在身体上
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   // 头顶位置（给气泡 / 工资条用）
   const top = a.tops[cell], cx = a.cxs[cell];
@@ -1597,6 +1745,7 @@ function frame(now) {
   present();
   placeBubble();
   updateChip(now);
+  placePill();
   if (sleeping && bubble.hidden && !frozen && !edgeState && Math.random() < dt * (resting ? 0.035 : 0.25)) say(resting ? (line('sleep') || '……呼——噗。') : 'Zzz…', 2200, { sleep: true });
   if (now - lastSlow > 1000 && booted) {
     lastSlow = now;
@@ -1605,6 +1754,8 @@ function frame(now) {
     if (busyNow()) poke();
     if (!SHOT && visits && settings.visits !== false) visits.tick();
     if (!SHOT) moodTick();
+    if (remind) remind.render();
+    reportState();
   }
   requestAnimationFrame(frame);
 }
@@ -1705,6 +1856,19 @@ api.onShot(async (cmd) => {
     frogFeed: (o) => interact('feed', o || {}),
     frogCover: (ms) => { coverFrom = performance.now(); coverUntil = coverFrom + ms; dirty = true; },
   });
+  remind = createRemind({
+    api, debug, has: (n) => !!M.actions[n],
+    say: (t, ms, o) => say(t, ms, { force: true, ...(o || {}) }), line: (tr, ex) => (ex ? lineWith(tr, ex) : line(tr)),
+    askChoice, playA, resting: () => resting, sleeping: () => sleeping,
+    wake: () => new Promise((res) => { if (resting) wakeUp(() => { idle(rand(1, 2)); res(); }); else { sleeping = false; start({ name: 'idle', mode: 'loop', dur: 1.2, onEnd: () => res() }); } }),   // 轻轻叫醒（不是惊醒）
+    hideBubble, pill: () => document.getElementById('pomoPill'),
+  });
+  if (init.pomo) remind.setPomo(init.pomo);
+  api.onRemind && api.onRemind((r) => { if (frozen) return; poke(); remind.onRemind(r); });
+  api.onPomo && api.onPomo((p) => remind.onPomo(p));
+  api.onBoss && api.onBoss((on) => { remind.onBoss(on); if (on) { hideBubble(); if (dashing) { dashing = false; idle(); } } });
+  if (init.dashTest) setTimeout(() => console.log('[dash] test', dash()), Number(init.dashTest) * 1000 || 6000);
+  if (init.exerciseTest) setTimeout(() => remind.onRemind({ kinds: ['sit'], action: 'fire', cfg: { sit: 50 } }), Number(init.exerciseTest) * 1000 || 6000);
   api.onAchv && api.onAchv((list) => {   // 2.0 成就解锁：奶蛙平淡地报一声
     for (const a of list || []) achvQueue.push({ ...a, t: Date.now() });
   });

@@ -11,6 +11,8 @@
     { id: 'straw', name: '夏日草帽' },
     { id: 'halloween', name: '万圣节南瓜帽' },
     { id: 'cap', name: '棒球帽' },
+    { id: 'suit', name: '西装（领带）', body: true },        // 2.1：身体换色（shared/outfit-fit.js）
+    { id: 'laoguang', name: '老广（白背心 + 人字拖）', body: true },
   ];
   const BY_ID = Object.fromEntries(OUTFITS.map((o) => [o.id, o]));
   /** 日期 → 当季衣服 id（没有特别节日返回 null） */
