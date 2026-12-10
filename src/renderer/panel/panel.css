@@ -190,3 +190,8 @@ kbd { font: 700 12px var(--num); padding: 2px 7px; border: 1.5px solid var(--ink
 .arch-bars li i { display: block; width: 100%; min-height: 2px; background: var(--butter); border: 1.5px solid var(--ink); border-radius: 5px 5px 2px 2px; box-sizing: border-box; }
 .arch-bars li.today i { background: var(--leaf); }
 .arch-bars li small { font-size: 10px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+
+/* 2.1 提醒分组标题 */
+.remind-head { display: block; margin: 4px 0 8px; }
+.remind-head .label { display: block; font-weight: 700; margin-bottom: 2px; }
+.remind-head small { display: block; color: var(--muted, #7a6a4a); font-size: 12px; line-height: 1.5; }
