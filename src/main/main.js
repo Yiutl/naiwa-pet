@@ -827,6 +827,9 @@ app.whenReady().then(async () => {
     const tick = () => { if (i < list.length) { sendPet('pet:interact', { name: list[i++], food: 'random' }); setTimeout(tick, 6500); } };
     setTimeout(tick, 5000);
   }
+  if (process.env.NAIWA_OUTFITSEQ) {   // 开发 / 录预览用："6:suit,14:laoguang" → 第 N 秒换装
+    for (const it of process.env.NAIWA_OUTFITSEQ.split(',')) { const [t, id] = it.split(':'); setTimeout(() => updateSettings({ outfit: id }), Number(t) * 1000); }
+  }
   if (process.env.NAIWA_OPACITYTEST) require('./opacitytest').run({ getPet: () => pet, updateSettings, settings, getDragTimer: () => dragTimer });
   if (process.env.NAIWA_DEMO17) require('./demo17').run({ getPet: () => pet, sendPet });
   if (process.env.NAIWA_EDGETEST) require('./edgetest').run({ getPet: () => pet, screen, getEdge: () => edge, settings, store, Edge, kNow, setFakeCursor: (c) => { fakeCursor = c; } });

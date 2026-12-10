@@ -1356,7 +1356,8 @@ const HAT_OK = new Set(['pullup', 'bend', 'idle', 'walk', 'sideEye', 'shh', 'thu
   'umbOpen', 'umbFloat', 'umbLand', 'wake']);   // 2.0 R4：撑伞、起床 / 惊醒也戴着
 // ---- 2.1 衣服贴合（shared/outfit-fit.js）：每一格精灵按像素分出身体 / 肚皮 / 手脚，西装和背心给身体换色，人字拖按脚画；帽子按量出来的头顶 / 头宽放 ----
 const Fit = window.NaiwaOutfitFit;
-const BODY_SKIP = new Set(['pushup']);   // 侧身趴着：眼睛锚点不可靠，衣服先不画（做完俯卧撑再穿上）
+const BODY_SKIP = new Set(['pushup']);   // 侧身趴着：眼睛锚点不可靠 → 只在开头 / 结尾站着的格（眼睛是检测出来的 d）穿着，趴下那段先不画
+const bodySkip = (c, cell) => BODY_SKIP.has(c.sprite) && ((c.a && c.a.eyesSrc) || '')[cell] !== 'd';
 const fitCv = document.createElement('canvas'), fitCtx = fitCv.getContext('2d', { willReadFrequently: true });
 const fitCache = new Map();               // `${动作}|${格}|${倍数}|${衣服}` → { geo, ov, feet }（LRU）
 const FIT_BUDGET = 64e6;   // 衣服层缓存按字节算（一格 2x 大约 0.2–0.6MB）；只量头的条目几乎不占内存
@@ -1385,7 +1386,7 @@ function cellFit(c, cell, img, r, id) {
   fitCtx.drawImage(img, (cell % a.cols) * W, Math.floor(cell / a.cols) * H, W, H, 0, 0, W, H);
   let src; try { src = fitCtx.getImageData(0, 0, W, H).data; } catch (_) { return null; }
   e = { geo: Fit.headGeo(src, W, H, g), ov: null, feet: [], g };
-  if (id && Fit.BODY.has(id) && !BODY_SKIP.has(c.sprite)) {
+  if (id && Fit.BODY.has(id) && !bodySkip(c, cell)) {
     const p = Fit.paintBody(src, W, H, g, id);
     e.feet = id === 'laoguang' ? p.feet : [];
     if (p.box) {
