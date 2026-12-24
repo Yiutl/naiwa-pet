@@ -394,7 +394,18 @@ export function createVisits(h) {
     chk();
     for (const [i, o] of list.entries()) gcmd({ op: 'spawn', gid: o.gid, cid: o.cid, x: edgeX(L, k, i * 80), face: L.dir, clip: 'walk', z: i });
     const speed = chr(list[0].cid).visit.speed * (together ? 0.95 : 1) * mul;
-    await Promise.all(list.map(async (o, i) => { await sleep(i * 650); await walkG(o.gid, L.targets[o.cid], speed); idleG(o.gid, o.cid); }));
+    await Promise.all(list.map(async (o, i) => {
+      await sleep(i * 650);
+      const retarget = list.length === 1 ? () => {
+        const q = posOf(o.gid), f = h.frogX(), w = h.wa(), gap = gapOf(o.cid);
+        let dir = q.x <= f ? 1 : -1;   // 在奶蛙左边就朝右走（停在左边），在右边就朝左走（停在右边），不再穿蛙走回对面
+        let t = f - dir * gap;
+        if (t < w.x + 60 * k || t > w.x + w.width - 60 * k) { dir = -dir; t = f - dir * gap; }
+        L.dir = dir; L.targets[o.cid] = t; return t;
+      } : null;
+      await walkG(o.gid, L.targets[o.cid], speed, retarget);
+      idleG(o.gid, o.cid);
+    }));
   }
 
   async function begin(kind, opts = {}) {

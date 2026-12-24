@@ -8,6 +8,22 @@ const MT = require('../shared/meetings');
 const REFRESH_MS = 30 * 60000, WINDOW_BACK = 3600000, WINDOW_FWD = 26 * 3600000, CACHE_MS = 10 * 60000;
 const MAX_BYTES = 5 * 1024 * 1024, TIMEOUT_MS = 20000;
 
+function friendlyError(e) {
+  if (e && e.name === 'AbortError') return '连接超时了';
+  const m = String((e && e.message) || e || '');
+  if (/[一-龥]/.test(m)) return m.slice(0, 60);
+  if (/HTTP\s*(401|403)/i.test(m)) return '没有权限访问（检查是不是私密 ICS 链接）';
+  if (/HTTP\s*404/i.test(m)) return '找不到这个日历（404）';
+  if (/HTTP\s*5\d\d/i.test(m)) return '日历服务器暂时出错';
+  if (/HTTP\s*\d+/i.test(m)) return '服务器返回错误（' + m.match(/HTTP\s*\d+/i)[0] + '）';
+  if (/ERR_NAME_NOT_RESOLVED|ENOTFOUND/i.test(m)) return '找不到这个网址（检查网络或链接）';
+  if (/ERR_INTERNET_DISCONNECTED|ENETUNREACH/i.test(m)) return '好像没联网';
+  if (/ERR_CERT|CERT_|SSL|TLS/i.test(m)) return '证书验证失败（可能是公司代理）';
+  if (/ERR_CONNECTION_TIMED_OUT|ETIMEDOUT/i.test(m)) return '连接超时了';
+  if (/ERR_CONNECTION_|ECONNREFUSED|ECONNRESET/i.test(m)) return '连不上日历服务器';
+  return '网络出错，稍后再试';
+}
+
 function create(o) {
   // o: { settings(), nowMs(), fetch(url, opts) → Response, onStatus(status) }
   let icsEvents = [], manualEvents = [], url = '', timer = null, cache = null, cacheAt = 0, busy = false;
@@ -38,7 +54,7 @@ function create(o) {
       status = { ok: true, count: icsEvents.filter((e) => !e.cancelled && e.recurrenceId == null).length, at: o.nowMs(), error: '' };
       if (debug) console.log('[meetings] ics ok', status.count, 'events');   // 不打印链接
     } catch (e) {
-      status = { ok: false, count: icsEvents.length, at: o.nowMs(), error: String((e && e.name === 'AbortError') ? '超时了' : (e && e.message) || e).slice(0, 80) };
+      status = { ok: false, count: icsEvents.length, at: o.nowMs(), error: friendlyError(e) };
       if (debug) console.log('[meetings] ics failed', status.error);
     } finally { busy = false; cache = null; }
     o.onStatus && o.onStatus(status);
@@ -71,4 +87,4 @@ function create(o) {
   }
   return { start, refresh, settingsChanged, occurrences, upcoming, get status() { return status; } };
 }
-module.exports = { create };
+module.exports = { create, friendlyError };

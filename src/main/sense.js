@@ -17,12 +17,32 @@ function create(o) {
     const ev = S.cpuFeed(cw, pct, o.nowMs());
     if (ev && !o.quiet()) { if (debug) console.log('[sense]', ev, Math.round(pct)); o.sendPet('pet:sense', { kind: ev, cpu: Math.round(pct) }); }
   }
+  function imageToken(formats) {
+    // 2.3：连着复制两张不同的图也能区分；只取尺寸 + 64 字节稀疏抽样算指纹，不存不记不编码
+    if (typeof o.clipboard.readImage === 'function') {
+      try {
+        const ni = o.clipboard.readImage();
+        if (ni && (!ni.isEmpty || !ni.isEmpty())) {
+          const sz = ni.getSize ? ni.getSize() : { width: 0, height: 0 };
+          const buf = ni.toBitmap ? ni.toBitmap() : null;
+          let h = 2166136261 >>> 0;
+          if (buf && buf.length) {
+            const step = Math.max(1, Math.floor(buf.length / 64));
+            for (let i = 0; i < buf.length; i += step) h = Math.imul(h ^ buf[i], 16777619) >>> 0;
+            h = Math.imul(h ^ buf.length, 16777619) >>> 0;
+          }
+          return `img:${sz.width}x${sz.height}:${h.toString(36)}`;
+        }
+      } catch (_) { /* 退回到格式兜底 */ }
+    }
+    return 'img' + formats.length;
+  }
   function clipTick() {
     if (o.quiet()) return;
     let text = '', img = '';
     try {
       const f = o.clipboard.availableFormats();
-      if (f.some((x) => /^image\//.test(x))) img = 'img' + f.length;   // 图片只看格式（读图要解码，太贵）
+      if (f.some((x) => /^image\//.test(x))) img = imageToken(f);
       if (f.some((x) => /^text\/plain/.test(x))) text = o.clipboard.readText();
     } catch (_) { return; }
     const kind = S.classify({ text, image: !!img });

@@ -188,6 +188,7 @@ function sy(y) { return (STAGE_Y + y) * k; }
 function start(action) {
   if (current && current.onAbort && current !== action) current.onAbort();
   // 记住上一帧，做一个很短的淡出
+  fadeMs = (name === 'pullup' || current === 'pullup') ? 360 : 140;
   if (current && !SHOT) { fctx.clearRect(0, 0, fade.width, fade.height); fctx.drawImage(canvas, 0, 0); fadeUntil = performance.now() + fadeMs; }
   const a = M.actions[action.sprite || action.name];
   current = { t: 0, frame: 0, phase: 'intro', pp: 1, rate: 1, mode: a && a.loop ? 'loop' : (a && a.hold ? 'hold' : 'once'), ...action, a, sprite: action.sprite || action.name };
