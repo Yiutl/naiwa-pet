@@ -44,7 +44,8 @@ const DEFAULTS = {
   },
   meetings: { on: true, lead: 5, list: [], icsUrl: '' },   // 2.2 F8：会议提醒（手动会议 + ICS 订阅；见 shared/meetings.js）
   sense: { cpu: true, battery: true, clipboard: false },    // 2.2 F11 / F9：CPU / 电量反应；剪贴板默认关
-  moyuArchive: {},       // 2.1：摸鱼按日归档 { 'YYYY-MM-DD': { n, sec, paid, pay } }
+  moyuArchive: {},
+  lastReportPrompt: '',  // 2.3 F13：上次提示过月度报告的月份 'YYYY-MM'       // 2.1：摸鱼按日归档 { 'YYYY-MM-DD': { n, sec, paid, pay } }
   salary: {
     monthlySalary: 10000,
     workDaysPerMonth: 21.75,

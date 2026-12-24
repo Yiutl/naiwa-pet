@@ -64,6 +64,13 @@
         <div><dt>本月摸到</dt><dd id="archPay">¥0.00</dd></div>
         <div><dt>最能摸的一天</dt><dd id="archBest">—</dd></div>
       </dl>
+      <div id="repBanner" class="rep-banner" hidden>
+        <span id="repBannerText">月底了，来看看你的摸鱼月报？</span>
+        <button type="button" id="repBannerBtn" class="mini-btn">看看月报</button>
+      </div>
+      <div class="rep-actions">
+        <button type="button" id="repOpenBtn" class="rep-btn">生成月度摸鱼报告图</button>
+      </div>
       <p class="hint">每天的摸鱼次数、时长、摸到的钱只存在本机，换日时自动归档（忘了点「摸完了」的那段截到下班时间）。</p>
     </div>
 
@@ -265,6 +272,21 @@
     </div>
   </section>
 </main>
+<div id="repModal" class="rep-modal" hidden role="dialog" aria-modal="true" aria-label="月度摸鱼报告">
+  <div class="rep-card">
+    <div class="rep-head">
+      <strong>月度摸鱼报告</strong>
+      <select id="repYm" aria-label="选择月份"></select>
+      <button type="button" id="repClose" class="win-btn" aria-label="关闭"><svg viewBox="0 0 12 12"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7"/></svg></button>
+    </div>
+    <div class="rep-preview"><img id="repImg" alt="月度摸鱼报告图"></div>
+    <div class="rep-foot">
+      <button type="button" id="repSave" class="rep-btn">保存 PNG</button>
+      <button type="button" id="repCopy" class="rep-btn ghost">复制图片</button>
+      <span id="repMsg" class="rep-msg"></span>
+    </div>
+  </div>
+</div>
 <script src="../../shared/jp.js"></script>
   <script src="../../shared/salary.js"></script>
 <script src="../../shared/mode.js"></script>
@@ -274,6 +296,8 @@
 <script src="../../shared/satiety.js"></script>
 <script src="../../shared/moyu-archive.js"></script>
 <script src="../../shared/achievements.js"></script>
+<script src="../../shared/report.js"></script>
+<script src="report-draw.js"></script>
 <script src="panel.js"></script>
 </body>
 </html>

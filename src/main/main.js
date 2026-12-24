@@ -1,5 +1,5 @@
 // 奶蛙桌宠 · 主进程
-const { app, BrowserWindow, ipcMain, screen, Tray, Menu, globalShortcut, shell, nativeImage, protocol, net, powerMonitor, clipboard } = require('electron');
+const { app, BrowserWindow, ipcMain, screen, Tray, Menu, globalShortcut, shell, nativeImage, protocol, net, powerMonitor, clipboard, dialog } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { Store, FREQ_PRESETS } = require('./store');
@@ -21,6 +21,7 @@ const Stage = require('./stage');
 const Hd = require('./hd-sprites');
 const Timers = require('./timers');
 const Meetings = require('./meetings');   // 2.2 F8
+const Report = require('../shared/report');   // 2.3 F13
 const Sense = require('./sense');         // 2.2 F11 / F9
 const Arch = require('../shared/moyu-archive');
 protocol.registerSchemesAsPrivileged([
@@ -687,7 +688,7 @@ function setupIpc() {
     e.sender.send('belly', belly);
     pumpEat();
   });
-  ipcMain.handle('pet:init', () => ({ settings: settings(), bounds: petBounds(), presets: FREQ_PRESETS, shot: !!SHOT_DIR, lines: loadLines(), clockOffset, dropTest: process.env.NAIWA_DROP || '', autoConfirm: process.env.NAIWA_AUTOCONFIRM || '', visitTest: process.env.NAIWA_VISIT || '', guestPlayTest: process.env.NAIWA_GUESTPLAY || '', guestClickTest: Number(process.env.NAIWA_GUESTCLICK) || 0, visitAt: Number(process.env.NAIWA_VISIT_AT) || 0, guestPlayAt: Number(process.env.NAIWA_GUESTPLAY_AT) || 0, weaponSeq: process.env.NAIWA_WEAPONS || '', duoSeq: process.env.NAIWA_DUO || '', debug: !!process.env.NAIWA_DEBUG, hdPetBase: Hd.status().petBase, hdOnly: process.env.NAIWA_HD_ONLY !== '0', hdSprites: Hd.status().active, edge: edge ? { side: edge.side, phase: edge.phase, workArea: edge.wa } : null, pomo: timers ? timers.pomoInfo() : null, dashTest: process.env.NAIWA_DASH || '', guestDragTest: process.env.NAIWA_GUESTDRAG || '', exerciseTest: process.env.NAIWA_EXERCISE || '', senseSim: process.env.NAIWA_SENSE_SIM || '' }));
+  ipcMain.handle('pet:init', () => ({ settings: settings(), bounds: petBounds(), presets: FREQ_PRESETS, shot: !!SHOT_DIR, lines: loadLines(), clockOffset, dropTest: process.env.NAIWA_DROP || '', autoConfirm: process.env.NAIWA_AUTOCONFIRM || '', visitTest: process.env.NAIWA_VISIT || '', guestPlayTest: process.env.NAIWA_GUESTPLAY || '', guestClickTest: Number(process.env.NAIWA_GUESTCLICK) || 0, visitAt: Number(process.env.NAIWA_VISIT_AT) || 0, guestPlayAt: Number(process.env.NAIWA_GUESTPLAY_AT) || 0, weaponSeq: process.env.NAIWA_WEAPONS || '', duoSeq: process.env.NAIWA_DUO || '', debug: !!process.env.NAIWA_DEBUG, hdPetBase: Hd.status().petBase, hdOnly: process.env.NAIWA_HD_ONLY !== '0', hdSprites: Hd.status().active, edge: edge ? { side: edge.side, phase: edge.phase, workArea: edge.wa } : null, pomo: timers ? timers.pomoInfo() : null, dashTest: process.env.NAIWA_DASH || '', guestDragTest: process.env.NAIWA_GUESTDRAG || '', exerciseTest: process.env.NAIWA_EXERCISE || '', senseSim: process.env.NAIWA_SENSE_SIM || '', monthEndYm: (() => { const st = settings(); const ym = process.env.NAIWA_MONTH_END || Report.monthEndTarget(st.moyuArchive, nowMs()); return (ym && st.lastReportPrompt !== ym) ? ym : ''; })() }));
   ipcMain.on('pet:plainHover', () => {   // R1：透明处的普通移动 → 撤销“接收拖放”的临时可点
     if (!pet || !CLICK_THROUGH) return;
     if (Drop.plainHover(dz) === 'disable') { dropHot = false; if (lastIgnore) pet.setIgnoreMouseEvents(true, { forward: true }); }
@@ -791,6 +792,35 @@ function setupIpc() {
   // ----- 2.2 会议 -----
   ipcMain.handle('meetings:get', () => meetingsInfo());
   ipcMain.handle('meetings:refresh', async () => { if (meetings) await meetings.refresh(); return meetingsInfo(); });
+  // 2.3 F13：月度摸鱼报告（本机保存 PNG / 复制到剪贴板 / 奶蛙月底提示打开）
+  ipcMain.handle('report:save', async (_e, { dataUrl, name }) => {
+    try {
+      const m = /^data:image\/png;base64,(.+)$/.exec(String(dataUrl || ''));
+      if (!m) return { ok: false, error: '无效图片' };
+      const win = panel && !panel.isDestroyed() ? panel : null;
+      const r = await dialog.showSaveDialog(win, { title: '保存奶蛙摸鱼月报', defaultPath: String(name || 'naiwa-report.png').replace(/[^\w.-]/g, '_'), filters: [{ name: 'PNG 图片', extensions: ['png'] }] });
+      if (r.canceled || !r.filePath) return { ok: false, canceled: true };
+      fs.writeFileSync(r.filePath, Buffer.from(m[1], 'base64'));
+      return { ok: true, path: r.filePath };
+    } catch (e) { return { ok: false, error: String(e && e.message || e) }; }
+  });
+  ipcMain.handle('report:copy', (_e, dataUrl) => {
+    try {
+      const img = nativeImage.createFromDataURL(String(dataUrl || ''));
+      if (img.isEmpty()) return { ok: false, error: '无效图片' };
+      clipboard.writeImage(img);
+      return { ok: true };
+    } catch (e) { return { ok: false, error: String(e && e.message || e) }; }
+  });
+  ipcMain.on('report:generated', () => affect('report'));
+  ipcMain.on('report:dismiss', (_e, ym) => { if (ym) store.set({ lastReportPrompt: String(ym) }); });
+  ipcMain.on('report:openPanel', (_e, ym) => {
+    if (ym) store.set({ lastReportPrompt: String(ym) });
+    createPanel('wage');
+    const fire = () => panel && !panel.isDestroyed() && panel.webContents.send('report:open', ym || '');
+    if (panel && !panel.isDestroyed() && !panel.webContents.isLoading()) setTimeout(fire, 150);
+    else if (panel && !panel.isDestroyed()) panel.webContents.once('did-finish-load', () => setTimeout(fire, 250));
+  });
 }
 
 function registerShortcuts() {
@@ -823,7 +853,7 @@ app.whenReady().then(async () => {
   dropWatch();
   registerShortcuts();
   applySettings(null);
-  if (process.env.NAIWA_PANEL) setTimeout(() => createPanel(process.env.NAIWA_PANEL), 1500);   // 调试 / 截图用
+  if (process.env.NAIWA_PANEL) setTimeout(() => { createPanel(process.env.NAIWA_PANEL); if (process.env.NAIWA_REPORT) setTimeout(() => panel && !panel.isDestroyed() && panel.webContents.send('report:open', process.env.NAIWA_REPORT === '1' ? '' : process.env.NAIWA_REPORT), 900); }, 1500);   // 调试 / 截图用
   if (process.env.NAIWA_PANEL_CLOSE) setTimeout(() => panel && !panel.isDestroyed() && panel.close(), Number(process.env.NAIWA_PANEL_CLOSE) * 1000);
   if (!settings().firstRunDone) {
     store.set({ firstRunDone: true });

@@ -106,9 +106,72 @@
     $('archPay').textContent = '¥' + S.fmtMoney(mon.pay);
     const best = days.reduce((a, d) => (d.sec > (a ? a.sec : 0) ? d : a), null);
     $('archBest').textContent = best ? `${+best.date.slice(5, 7)}/${+best.date.slice(8)} · ${Math.round(best.sec / 60)} 分` : '—';
+    updateReportBanner(now);
   }
   $('moyuBtn').onclick = async () => { settings = await api.moyuToggle(); tick(); };
   $('moyuReset').onclick = async () => { settings = await api.moyuReset(); tick(); };
+  // 2.3 F13：月度摸鱼报告（本机 Canvas 生成，保存 PNG / 复制图片）
+  const Rep = window.NaiwaReport, RepDraw = window.NaiwaReportDraw;
+  let repDataUrl = '', repYmCur = '';
+  function todayLiveSummary(now) {
+    const r = S.compute(settings.salary, now, settings.moyu);
+    if (!(r.moyuSec > 0)) return null;
+    return { n: (settings.moyu.sessions || []).length + (r.moyuActive ? 1 : 0), sec: Math.round(r.moyuSec), paid: Math.round(r.moyuPaidSec), pay: Math.round(r.moyuEarned * 100) / 100 };
+  }
+  async function renderReport(ym) {
+    if (!Rep || !RepDraw || !settings) return;
+    const now = nowMs();
+    repYmCur = ym || Rep.ymOf(now);
+    $('repMsg').textContent = '正在画月报……';
+    const data = Rep.build(settings, repYmCur, now, todayLiveSummary(now));
+    repDataUrl = await RepDraw.render(data);
+    $('repImg').src = repDataUrl;
+    $('repMsg').textContent = `${data.title} · ${data.grade}`;
+    api.reportGenerated && api.reportGenerated();
+  }
+  async function openReport(ym) {
+    if (!Rep || !settings) return;
+    const now = nowMs();
+    const months = Rep.availableMonths(settings.moyuArchive, now);
+    const sel = $('repYm'); sel.innerHTML = '';
+    for (const m of months) { const o = document.createElement('option'); o.value = m; o.textContent = m.replace('-', ' 年 ') + ' 月'; sel.append(o); }
+    const pick = ym && months.includes(ym) ? ym : months[0];
+    sel.value = pick;
+    $('repModal').hidden = false;
+    await renderReport(pick);
+  }
+  if ($('repOpenBtn')) $('repOpenBtn').onclick = () => openReport();
+  if ($('repBannerBtn')) $('repBannerBtn').onclick = () => {
+    const ym = $('repBanner').dataset.ym || '';
+    if (ym) api.set({ lastReportPrompt: ym });
+    $('repBanner').hidden = true;
+    openReport(ym);
+  };
+  if ($('repClose')) $('repClose').onclick = () => { $('repModal').hidden = true; };
+  if ($('repModal')) $('repModal').onclick = (e) => { if (e.target === $('repModal')) $('repModal').hidden = true; };
+  if ($('repYm')) $('repYm').onchange = (e) => renderReport(e.target.value);
+  if ($('repSave')) $('repSave').onclick = async () => {
+    if (!repDataUrl || !api.reportSave) return;
+    const r = await api.reportSave(repDataUrl, `naiwa-report-${repYmCur}.png`);
+    if (r && r.ok) $('repMsg').textContent = '已保存到本机！';
+    else if (r && !r.canceled) $('repMsg').textContent = '保存失败：' + (r.error || '未知错误');
+  };
+  if ($('repCopy')) $('repCopy').onclick = async () => {
+    if (!repDataUrl || !api.reportCopy) return;
+    const r = await api.reportCopy(repDataUrl);
+    $('repMsg').textContent = r && r.ok ? '已复制到剪贴板，可以直接 Ctrl+V 发出去！' : ('复制失败：' + ((r && r.error) || ''));
+  };
+  api.onReportOpen && api.onReportOpen((ym) => { showTab('wage'); openReport(ym); });
+  function updateReportBanner(now) {
+    if (!Rep || !$('repBanner') || !settings) return;
+    const ym = Rep.monthEndTarget(settings.moyuArchive, now);
+    if (ym && settings.lastReportPrompt !== ym) {
+      $('repBanner').dataset.ym = ym;
+      $('repBannerText').textContent = `月底了，来看看 ${ym.replace('-', '年')}月 的摸鱼月报？`;
+      $('repBanner').hidden = false;
+    } else $('repBanner').hidden = true;
+  }
+
 
   // ---------- 工资怎么算（表单） ----------
   let saveTimer = null;

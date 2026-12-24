@@ -15,6 +15,10 @@ contextBridge.exposeInMainWorld('naiwa', {
   meetings: () => ipcRenderer.invoke('meetings:get'),       // 2.2
   meetingsRefresh: () => ipcRenderer.invoke('meetings:refresh'),
   onMeetings: (cb) => ipcRenderer.on('meetings', (_e, d) => cb(d)),
+  reportSave: (dataUrl, name) => ipcRenderer.invoke('report:save', { dataUrl, name }),   // 2.3 F13
+  reportCopy: (dataUrl) => ipcRenderer.invoke('report:copy', dataUrl),
+  reportGenerated: () => ipcRenderer.send('report:generated'),
+  onReportOpen: (cb) => ipcRenderer.on('report:open', (_e, ym) => cb(ym)),
   onSettings: (cb) => ipcRenderer.on('settings', (_e, d) => cb(d)),
   onTab: (cb) => ipcRenderer.on('panel:tab', (_e, d) => cb(d)),
   onClock: (cb) => ipcRenderer.on('clock', (_e, d) => cb(d)),
