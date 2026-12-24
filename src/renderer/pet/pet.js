@@ -1926,7 +1926,8 @@ api.onShot(async (cmd) => {
   api.onBoss && api.onBoss((on) => { remind.onBoss(on); if (on) { hideBubble(); if (dashing) { dashing = false; idle(); } } });
   if (init.dashTest) setTimeout(() => console.log('[dash] test', dash()), Number(init.dashTest) * 1000 || 6000);
   if (init.exerciseTest) setTimeout(() => remind.onRemind({ kinds: ['sit'], action: 'fire', cfg: { sit: 50 } }), Number(init.exerciseTest) * 1000 || 6000);
-  api.onAchv && api.onAchv((list) => {   // 2.0 成就解锁：奶蛙平淡地报一声
+  api.onAchv && api.onAchv((list) => {
+  if (!SHOT) voice.play('happy');   // 2.0 成就解锁：奶蛙平淡地报一声
     for (const a of list || []) achvQueue.push({ ...a, t: Date.now() });
   });
   api.onGuestChoose && api.onGuestChoose((c) => { if (c && visits) visits.choose(c.gid, c.act); });

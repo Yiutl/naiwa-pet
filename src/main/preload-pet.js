@@ -57,6 +57,10 @@ contextBridge.exposeInMainWorld('naiwa', {
   onRemind: on('pet:remind'),
   remindAck: (kind, result, extra) => ipcRenderer.send('remind:ack', { kind, result, ...(extra || {}) }),
   onSense: on('pet:sense'),                                  // 2.2 CPU / 剪贴板类型
+  reportOpen: (ym) => ipcRenderer.send('report:openPanel', ym),   // 2.3 F13 月度报告
+  reportDismiss: (ym) => ipcRenderer.send('report:dismiss', ym),
+  voicePlayed: (kind) => ipcRenderer.send('voice:played', kind),  // 2.3 F15 语音
+  onVoiceTest: on('pet:voiceTest'),
   onPomo: on('pet:pomo'),
   pomoStart: () => ipcRenderer.send('pomo:start'),
   onBoss: on('pet:boss'),

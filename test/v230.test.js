@@ -88,3 +88,67 @@ test('2.2 小修：连续复制两张不同的图片能分别触发（受冷却�
   assert.equal(sent.length, 2);
   s.stop();
 });
+
+test('F15 语音：默认静音；老配置 mute:false 升级后一次性迁为静音，用户手动打开后持久保留', () => {
+  const fs = require('fs'), os = require('os'), path = require('path');
+  const { Store, DEFAULTS } = require('../src/main/store');
+  assert.equal(DEFAULTS.mute, true);
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'naiwa-v23-'));
+  try {
+    // 模拟 2.2 老配置（mute: false，无 voiceInit）
+    fs.writeFileSync(path.join(dir, 'naiwa-settings.json'), JSON.stringify({ mute: false }), 'utf8');
+    const st1 = new Store(dir);
+    assert.equal(st1.get().mute, true, '升级首次应自动静音，避免突然出声');
+    assert.equal(st1.get().voiceInit, true);
+    // 用户主动打开语音
+    st1.set({ mute: false, voiceInit: true });
+    const st2 = new Store(dir);
+    assert.equal(st2.get().mute, false, '用户打开后重启应保留');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+
+  // 4 段合成音频都存在且很小（总共 < 32KB）
+  let total = 0;
+  for (const name of ['laugh.ogg', 'happy.ogg', 'eat.ogg', 'hurry.ogg']) {
+    const f = path.join(__dirname, '..', 'src', 'renderer', 'pet', 'audio', name);
+    assert.ok(fs.existsSync(f), '缺少音频 ' + name);
+    const sz = fs.statSync(f).size;
+    assert.ok(sz > 500 && sz < 16000, `${name} 体积异常: ${sz}`);
+    total += sz;
+  }
+  assert.ok(total < 32000, '总音效体积应 <32KB');
+});
+
+test('2.3 成就扩充：共 36 个，覆盖会议 / CPU / 电量 / 剪贴板 / 月报 / 语音 / 摸鱼时长 / 百日 / 磕到了', () => {
+  const Ach = require('../src/shared/achievements');
+  assert.equal(Ach.LIST.length, 36);
+  let st = Ach.stats({});
+  st = Ach.bump(st, 'meeting', 1000);
+  st = Ach.bump(st, 'cpuHot', 1000);
+  st = Ach.bump(st, 'battLow', 1000);
+  st = Ach.bump(st, 'clip', 1000);
+  st = Ach.bump(st, 'report', 1000);
+  st = Ach.bump(st, 'voice', 1000);
+  st = Ach.bump(st, 'intimate', 1000, 5);
+  st.days = 100;
+  const got = Ach.check(st, { affection: 50, moyuSec: 36000 }, {});
+  for (const id of ['meet_1', 'cpu_1', 'batt_low', 'clip_1', 'report_1', 'voice_1', 'intimate_5', 'days_100', 'moyu_1h', 'moyu_10h']) {
+    assert.ok(got.includes(id), '应解锁成就 ' + id);
+  }
+});
+
+test('2.3 接线检查：面板 / 预加载 / 主进程 / 渲染进程均无漏接', () => {
+  const fs = require('fs'), path = require('path');
+  const read = (rel) => fs.readFileSync(path.join(__dirname, '..', rel), 'utf8');
+  assert.match(read('src/renderer/panel/index.html'), /shared\/report\.js/);
+  assert.match(read('src/renderer/panel/index.html'), /report-draw\.js/);
+  assert.match(read('src/renderer/panel/index.html'), /id="s-voice"/);
+  assert.match(read('src/renderer/panel/index.html'), /id="repOpenBtn"/);
+  assert.match(read('src/main/preload-panel.js'), /reportSave/);
+  assert.match(read('src/main/preload-panel.js'), /voiceTest/);
+  assert.match(read('src/main/preload-pet.js'), /voicePlayed/);
+  assert.match(read('src/renderer/pet/pet.js'), /createVoice/);
+  assert.match(read('src/renderer/pet/visits.js'), /L\.dir = dir; L\.targets\[o\.cid\] = t/);
+});

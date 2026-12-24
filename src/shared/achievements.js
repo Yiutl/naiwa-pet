@@ -11,6 +11,7 @@
     eat: 'eats', eatBig: 'eats', visit: 'visits', visitJoy: 'visits', help: 'helps', intimate: 'intimates',
     guestPlay: 'guestPlays', hi5: 'hi5s', hug: 'hugs', nuzzle: 'nuzzles', overfed: 'overfed', starved: 'starved', wake: 'wakes',
     drink: 'drinks', exercise: 'exercises', pomo: 'pomos', boss: 'bosses', dash: 'dashes', dressUp: 'dressUps',   // 2.1
+    meeting: 'meetings', cpuHot: 'cpuHots', battLow: 'battLows', clip: 'clips', report: 'reports', voice: 'voices',   // 2.2–2.3
   };
   /** [id, 名字, 说明, 判定(stats, ctx)] —— 名字走奶蛙的调调：短、平、偶尔嘴硬 */
   const LIST = [
@@ -40,8 +41,20 @@
     ['boss_1', '老板来了', '第一次按老板键', (s) => s.bosses >= 1],
     ['dash_1', '下班！！', '看奶蛙提着公文包冲出屏幕', (s) => s.dashes >= 1],
     ['dress_1', '人模狗样', '给奶蛙换上西装或老广', (s) => s.dressUps >= 1],
+    // 2.3 补充（覆盖 2.2 系统感知 / 会议、2.3 月报 / 语音与长期里程碑）
+    ['meet_1', '差一点迟到', '被奶蛙提醒开会 1 次', (s) => s.meetings >= 1],
+    ['meet_10', '会议室常客', '被奶蛙提醒开会 10 次', (s) => s.meetings >= 10],
+    ['cpu_1', '煎鸡蛋', '电脑 CPU 烫到奶蛙扇扇子', (s) => s.cpuHots >= 1],
+    ['batt_low', '借口电', '电量低时被奶蛙讨电', (s) => s.battLows >= 1],
+    ['clip_1', '你在复制啥', '打开剪贴板反应并触发 1 次', (s) => s.clips >= 1],
+    ['report_1', '摸鱼财报', '生成第一份月度摸鱼报告图', (s) => s.reports >= 1],
+    ['voice_1', '开口了！', '打开奶蛙语音并听它出声', (s) => s.voices >= 1],
+    ['moyu_1h', '入门摸鱼', '累计带薪摸鱼满 1 小时', (s, c) => (c.moyuSec || 0) >= 3600],
+    ['moyu_10h', '资深摸鱼人', '累计带薪摸鱼满 10 小时', (s, c) => (c.moyuSec || 0) >= 36000],
+    ['days_100', '百日之约', '一起过了 100 天', (s) => s.days >= 100],
+    ['intimate_5', '磕到了', '围观奶猪和奶桃腻歪 5 次', (s) => s.intimates >= 5],
   ];
-  const STAT_KEYS = ['feeds', 'pats', 'tickles', 'photos', 'punches', 'eats', 'visits', 'helps', 'intimates', 'guestPlays', 'hi5s', 'hugs', 'nuzzles', 'overfed', 'starved', 'wakes', 'days', 'drinks', 'exercises', 'pomos', 'bosses', 'dashes', 'dressUps'];
+  const STAT_KEYS = ['feeds', 'pats', 'tickles', 'photos', 'punches', 'eats', 'visits', 'helps', 'intimates', 'guestPlays', 'hi5s', 'hugs', 'nuzzles', 'overfed', 'starved', 'wakes', 'days', 'drinks', 'exercises', 'pomos', 'bosses', 'dashes', 'dressUps', 'meetings', 'cpuHots', 'battLows', 'clips', 'reports', 'voices'];
   function stats(s) { const o = {}; for (const k of STAT_KEYS) o[k] = Math.max(0, Math.floor(Number(s && s[k]) || 0)); o.lastDay = (s && s.lastDay) || ''; return o; }
   function dayKey(ms) { const d = new Date(ms); return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`; }
   /** 记一次事件（不改入参）；顺便数“一起过的天数” */

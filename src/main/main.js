@@ -478,7 +478,7 @@ function registerBossKey() {
 function setupTimers() {
   meetings = Meetings.create({ settings, nowMs, fetch: (u, opt) => net.fetch(u, opt), onStatus: () => { if (panel && !panel.isDestroyed()) panel.webContents.send('meetings', meetingsInfo()); } });
   meetings.start();
-  sense = Sense.create({ settings, nowMs, sendPet, clipboard, quiet: () => !!settings().hidden || !!(timers && timers.boss) || !pet || pet.isDestroyed() || !pet.isVisible() });
+  sense = Sense.create({ settings, nowMs, sendPet: (ch, d) => { sendPet(ch, d); if (ch === 'pet:sense' && d) { if (d.kind === 'cpuHot') affect('cpuHot'); else if (d.kind === 'clip') affect('clip'); } }, clipboard, quiet: () => !!settings().hidden || !!(timers && timers.boss) || !pet || pet.isDestroyed() || !pet.isVisible() });
   sense.start();
   timers = Timers.create({
     settings, nowMs, sendPet, meetings,
@@ -621,7 +621,9 @@ function affect(ev, extra = {}) {
   const next = Aff.apply(s.affection, e, now);
   const st = Ach.bump(s.stats, e, now);
   const patch = { affection: next, stats: st, ...extra };
-  const fresh = Ach.check(st, { affection: next.value }, s.achievements);
+  const curSal = Salary.compute(s.salary, now, s.moyu);
+  const moyuSec = Report.totalMoyuSec(s.moyuArchive, curSal.moyuPaidSec);
+  const fresh = Ach.check(st, { affection: next.value, moyuSec }, s.achievements);
   if (fresh.length) { const a = { ...(s.achievements || {}) }; for (const id of fresh) a[id] = now; patch.achievements = a; }
   if (process.env.NAIWA_DEBUG) console.log('[aff]', e, s.affection && s.affection.value, '→', next.value, fresh.length ? 'achv ' + fresh.join(',') : '');
   updateSettings(patch);
@@ -783,8 +785,8 @@ function setupIpc() {
   ipcMain.on('aff:event', (_e, ev) => affect(ev));
   ipcMain.handle('pet:feed', (_e, o) => feedPet(o && o.food, o && o.by));
   // ----- 2.1 提醒 / 番茄钟 / 老板键 -----
-  ipcMain.on('remind:ack', (_e, a) => { if (timers && a) { timers.ack(String(a.kind), String(a.result), { key: a.key, start: a.start }); if (a.result === 'done') { const ev = { water: 'drink', sit: 'exercise', pomoFocusEnd: 'pomo' }[a.kind]; if (ev) affect(ev); } } });
-  ipcMain.on('pet:event', (_e, ev) => { if (['dash', 'dressUp'].includes(ev)) affect(ev); });
+  ipcMain.on('remind:ack', (_e, a) => { if (timers && a) { timers.ack(String(a.kind), String(a.result), { key: a.key, start: a.start }); if (a.result === 'done') { const ev = { water: 'drink', sit: 'exercise', pomoFocusEnd: 'pomo', meeting: 'meeting' }[a.kind]; if (ev) affect(ev); } } });
+  ipcMain.on('pet:event', (_e, ev) => { if (['dash', 'dressUp', 'battLow'].includes(ev)) affect(ev); });
   ipcMain.on('pet:state', (_e, st) => timers && timers.setRenderer(st));
   ipcMain.on('pomo:start', () => timers && timers.pomoStart());
   ipcMain.on('pomo:stop', () => timers && timers.pomoStop());
