@@ -813,6 +813,8 @@ function setupIpc() {
     } catch (e) { return { ok: false, error: String(e && e.message || e) }; }
   });
   ipcMain.on('report:generated', () => affect('report'));
+  ipcMain.on('voice:played', () => affect('voice'));
+  ipcMain.on('voice:test', (_e, kind) => sendPet('pet:voiceTest', kind || 'laugh'));
   ipcMain.on('report:dismiss', (_e, ym) => { if (ym) store.set({ lastReportPrompt: String(ym) }); });
   ipcMain.on('report:openPanel', (_e, ym) => {
     if (ym) store.set({ lastReportPrompt: String(ym) });

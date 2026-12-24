@@ -18,7 +18,8 @@ const DEFAULTS = {
   launchAtStartup: false,
   contextMenu: true,
   showWageChip: false,
-  mute: false,
+  mute: true,            // 2.3 F15：奶蛙语音默认静音（在设置里打开）
+  voiceInit: false,
   restMinutes: 5,        // 多久没人理就去睡觉（分钟，0 = 不睡）
   wear: true,            // 上班挂工牌 / 摸鱼戴墨镜
   outfit: 'auto',        // 衣柜：auto / none / 某套衣服的 id
@@ -78,6 +79,7 @@ class Store {
     try { data = JSON.parse(fs.readFileSync(this.file, 'utf8')); } catch (_) { /* 首次运行 */ }
     this.data = merge(DEFAULTS, data);
     if (!FREQ_PRESETS[this.data.freq]) this.data.freq = 'normal';
+    if (!this.data.voiceInit) { this.data.mute = true; this.data.voiceInit = true; }
   }
   get() { return this.data; }
   set(patch) {

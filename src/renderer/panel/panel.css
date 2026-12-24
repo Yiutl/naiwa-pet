@@ -231,3 +231,6 @@ kbd { font: 700 12px var(--num); padding: 2px 7px; border: 1.5px solid var(--ink
 .rep-preview img { width: 100%; height: auto; border-radius: 10px; box-shadow: 0 4px 12px rgba(58,52,24,0.18); display: block; }
 .rep-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px; border-top: 2px solid #3A3418; background: #FBF3DC; }
 .rep-msg { width: 100%; font-size: 12px; color: #5E4B18; min-height: 16px; text-align: center; }
+
+/* 2.3 F15 语音行 */
+.voice-row { display: flex; align-items: center; gap: 8px; }

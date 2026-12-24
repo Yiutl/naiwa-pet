@@ -3,7 +3,8 @@ import M from './sprites/manifest.js';
 import { createVisits } from './visits.js';
 import { createStage } from './stage.js';
 import { createRemind } from './remind.js';
-import { createSense, drawSweat } from './sense.js';   // 2.2 系统感知
+import { createSense, drawSweat } from './sense.js';
+import { createVoice } from './voice.js';   // 2.2 系统感知
 
 const api = window.naiwa;
 const S = window.NaiwaSalary;
@@ -188,7 +189,12 @@ function sy(y) { return (STAGE_Y + y) * k; }
 function start(action) {
   if (current && current.onAbort && current !== action) current.onAbort();
   // 记住上一帧，做一个很短的淡出
-  fadeMs = (name === 'pullup' || current === 'pullup') ? 360 : 140;
+  const nextSp = action.sprite || action.name, prevSp = current && current.sprite;
+  fadeMs = (nextSp === 'pullup' || prevSp === 'pullup') ? 360 : 140;
+  if (!SHOT) {
+    if (nextSp === 'laugh') voice.play('laugh');
+    else if (nextSp === 'eat' || nextSp === 'feed') voice.play('eat');
+  }
   if (current && !SHOT) { fctx.clearRect(0, 0, fade.width, fade.height); fctx.drawImage(canvas, 0, 0); fadeUntil = performance.now() + fadeMs; }
   const a = M.actions[action.sprite || action.name];
   current = { t: 0, frame: 0, phase: 'intro', pp: 1, rate: 1, mode: a && a.loop ? 'loop' : (a && a.hold ? 'hold' : 'once'), ...action, a, sprite: action.sprite || action.name };
@@ -1171,6 +1177,7 @@ let remind = null, lastStateKey = '';
 let sense = null;   // 2.2 系统感知（renderer/pet/sense.js）
 /** 2.2 会议快开始了：吓一跳（！+ 闹钟 + 汗）→ 原地小碎步跑两秒 → 站好。返回 Promise（演完 / 被打断都会 resolve） */
 function hurry(min) {
+  if (!SHOT) voice.play('hurry');
   return new Promise((res) => {
     let done = false; const fin = () => { if (done) return; done = true; clearTimeout(to); res(); };
     const to = setTimeout(fin, 6000);

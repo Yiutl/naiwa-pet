@@ -384,6 +384,8 @@
   $('s-visits').addEventListener('change', async (e) => { settings = await api.set({ visits: e.target.checked }); });
   $('s-intimate').addEventListener('change', async (e) => { settings = await api.set({ intimate: e.target.checked }); });
   $('s-outfit').addEventListener('change', async (e) => { settings = await api.set({ outfit: e.target.value }); });
+  if ($('s-voice')) $('s-voice').addEventListener('change', async (e) => { settings = await api.set({ mute: !e.target.checked, voiceInit: true }); });
+  if ($('s-voice-test')) $('s-voice-test').onclick = () => api.voiceTest && api.voiceTest('laugh');
   function fillAff() {
     const A = window.NaiwaAffection, v = A.clamp(settings && settings.affection ? settings.affection.value : A.DEFAULT);
     $('affVal').textContent = v + ' / 100'; $('affLabel').textContent = A.label(v);
@@ -411,6 +413,7 @@
     for (const b of $('s-rest').children) b.setAttribute('aria-checked', String(+b.dataset.v === rm));
     if (document.activeElement !== $('s-rest-custom')) $('s-rest-custom').value = [0, 1, 3, 5, 10, 30].includes(rm) ? '' : rm;
     for (const [id, key] of Object.entries(toggles)) $(id).checked = !!settings[key];
+    if ($('s-voice')) $('s-voice').checked = settings.mute === false;
   }
 
   // ---------- 启动 ----------
