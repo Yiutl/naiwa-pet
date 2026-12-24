@@ -327,9 +327,10 @@ function edgeTick(c) {
   }
 }
 
-function createPanel(tab) {
+function createPanel(tab, reportYm) {
   if (panel && !panel.isDestroyed()) {
     panel.webContents.send('panel:tab', tab || 'wage');
+    if (reportYm != null) panel.webContents.send('report:open', reportYm);
     panel.show(); panel.focus();
     return;
   }
@@ -342,7 +343,9 @@ function createPanel(tab) {
     fullscreenable: false, title: '奶蛙桌宠 · 设置', icon: asset('icon.png'), show: false,
     webPreferences: { preload: path.join(__dirname, 'preload-panel.js'), contextIsolation: true, nodeIntegration: false, sandbox: false },
   });
-  panel.loadFile(path.join(__dirname, '..', 'renderer', 'panel', 'index.html'), { query: { tab: tab || 'wage' } });
+  const q = { tab: tab || 'wage' }; if (reportYm != null) q.report = String(reportYm);
+  panel.loadFile(path.join(__dirname, '..', 'renderer', 'panel', 'index.html'), { query: q });
+  if (process.env.NAIWA_DEBUG) panel.webContents.on('console-message', (_e, lv, msg) => console.log(`[panel:${lv}]`, msg));
   panel.once('ready-to-show', () => panel.show());
   panel.on('closed', () => { panel = null; });
 }
@@ -820,10 +823,7 @@ function setupIpc() {
   ipcMain.on('report:dismiss', (_e, ym) => { if (ym) store.set({ lastReportPrompt: String(ym) }); });
   ipcMain.on('report:openPanel', (_e, ym) => {
     if (ym) store.set({ lastReportPrompt: String(ym) });
-    createPanel('wage');
-    const fire = () => panel && !panel.isDestroyed() && panel.webContents.send('report:open', ym || '');
-    if (panel && !panel.isDestroyed() && !panel.webContents.isLoading()) setTimeout(fire, 150);
-    else if (panel && !panel.isDestroyed()) panel.webContents.once('did-finish-load', () => setTimeout(fire, 250));
+    createPanel('wage', ym || '');
   });
 }
 
@@ -857,7 +857,7 @@ app.whenReady().then(async () => {
   dropWatch();
   registerShortcuts();
   applySettings(null);
-  if (process.env.NAIWA_PANEL) setTimeout(() => { createPanel(process.env.NAIWA_PANEL); if (process.env.NAIWA_REPORT) setTimeout(() => panel && !panel.isDestroyed() && panel.webContents.send('report:open', process.env.NAIWA_REPORT === '1' ? '' : process.env.NAIWA_REPORT), 900); }, 1500);   // 调试 / 截图用
+  if (process.env.NAIWA_PANEL) setTimeout(() => createPanel(process.env.NAIWA_PANEL, process.env.NAIWA_REPORT ? (process.env.NAIWA_REPORT === '1' ? '' : process.env.NAIWA_REPORT) : null), 1500);   // 调试 / 截图用
   if (process.env.NAIWA_PANEL_CLOSE) setTimeout(() => panel && !panel.isDestroyed() && panel.close(), Number(process.env.NAIWA_PANEL_CLOSE) * 1000);
   if (!settings().firstRunDone) {
     store.set({ firstRunDone: true });

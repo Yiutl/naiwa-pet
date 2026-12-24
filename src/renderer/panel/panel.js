@@ -112,7 +112,7 @@
   $('moyuReset').onclick = async () => { settings = await api.moyuReset(); tick(); };
   // 2.3 F13：月度摸鱼报告（本机 Canvas 生成，保存 PNG / 复制图片）
   const Rep = window.NaiwaReport, RepDraw = window.NaiwaReportDraw;
-  let repDataUrl = '', repYmCur = '';
+  let repDataUrl = '', repYmCur = '', pendingReportYm = null;
   function todayLiveSummary(now) {
     const r = S.compute(settings.salary, now, settings.moyu);
     if (!(r.moyuSec > 0)) return null;
@@ -120,7 +120,7 @@
   }
   async function renderReport(ym) {
     if (!Rep || !RepDraw || !settings) return;
-    const now = nowMs();
+    const now = Date.now() + clockOffset;
     repYmCur = ym || Rep.ymOf(now);
     $('repMsg').textContent = '正在画月报……';
     const data = Rep.build(settings, repYmCur, now, todayLiveSummary(now));
@@ -131,7 +131,7 @@
   }
   async function openReport(ym) {
     if (!Rep || !settings) return;
-    const now = nowMs();
+    const now = Date.now() + clockOffset;
     const months = Rep.availableMonths(settings.moyuArchive, now);
     const sel = $('repYm'); sel.innerHTML = '';
     for (const m of months) { const o = document.createElement('option'); o.value = m; o.textContent = m.replace('-', ' 年 ') + ' 月'; sel.append(o); }
@@ -161,7 +161,7 @@
     const r = await api.reportCopy(repDataUrl);
     $('repMsg').textContent = r && r.ok ? '已复制到剪贴板，可以直接 Ctrl+V 发出去！' : ('复制失败：' + ((r && r.error) || ''));
   };
-  api.onReportOpen && api.onReportOpen((ym) => { showTab('wage'); openReport(ym); });
+  api.onReportOpen && api.onReportOpen((ym) => { showTab('wage'); if (!settings) { pendingReportYm = ym || ''; return; } openReport(ym); });
   function updateReportBanner(now) {
     if (!Rep || !$('repBanner') || !settings) return;
     const ym = Rep.monthEndTarget(settings.moyuArchive, now);
@@ -430,6 +430,8 @@
     }
     buildFreq(); fillForm(); fillSettings(); tick();
     showTab(new URLSearchParams(location.search).get('tab') || 'wage');
+    const qRep = new URLSearchParams(location.search).get('report');
+    if (pendingReportYm !== null || qRep !== null) { const ym = pendingReportYm !== null ? pendingReportYm : qRep; pendingReportYm = null; openReport(ym); }
     setInterval(tick, 250);
     pomo = init.pomo || null; fillPomo(); setInterval(fillPomo, 1000);
     api.onPomo && api.onPomo((p) => { pomo = p; fillPomo(); });

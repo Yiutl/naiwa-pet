@@ -1175,6 +1175,7 @@ function playA(name, opts = {}) {
 }
 let remind = null, lastStateKey = '';
 let sense = null;   // 2.2 系统感知（renderer/pet/sense.js）
+const voice = createVoice({ muted: () => !settings || settings.mute !== false, quiet: () => resting || !!(settings && settings.hidden), onPlayed: (k) => api.voicePlayed && api.voicePlayed(k) });   // 2.3 F15
 /** 2.2 会议快开始了：吓一跳（！+ 闹钟 + 汗）→ 原地小碎步跑两秒 → 站好。返回 Promise（演完 / 被打断都会 resolve） */
 function hurry(min) {
   if (!SHOT) voice.play('hurry');
@@ -1908,13 +1909,15 @@ api.onShot(async (cmd) => {
     play: (n, o) => { poke(); play(n, o || {}); }, addProp, head: () => lastHead,
     canReact: () => idleish() && !visiting && !(current && current.name === 'walk') && !(remind && remind.running),
     edge: () => !!edgeState, sleeping: () => resting || sleeping,
+    onBattLow: () => api.event && api.event('battLow'),
   });
   api.onSense && api.onSense((ev) => { if (!frozen && sense) sense.onSense(ev); });
+  api.onVoiceTest && api.onVoiceTest((k) => { voice.play(k || 'laugh', true); if (!resting && !visiting && idleish()) play('laugh', { say: '哟齁齁齁！' }); });
   if (init.senseSim) sense.simulate(init.senseSim); else if (!SHOT) sense.startBattery();
   if (init.monthEndYm && !SHOT) {   // 2.3 F13：月底温和提示一次月度摸鱼报告
     const ym = init.monthEndYm;
     setTimeout(async () => {
-      if (resting || visiting || !isIdleish() || (remind && remind.running) || edgeSide) return;
+      if (resting || visiting || !idleish() || (remind && remind.running) || edgeState) return;
       const yes = await askChoice(`月底了，给你算好了 ${ym.replace('-', '年')}月 的摸鱼月报，看一眼？`, '看看月报', '先不看', 25000);
       if (yes) api.reportOpen && api.reportOpen(ym);
       else api.reportDismiss && api.reportDismiss(ym);

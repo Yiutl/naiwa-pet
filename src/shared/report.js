@@ -144,7 +144,7 @@
     const achTotal = Ach ? Ach.LIST.length : 0;
     const achUnlocked = Ach ? Ach.LIST.filter((a) => achMap[a.id]).length : Object.keys(achMap).length;
     const affVal = Math.round((s.affection && s.affection.value) ?? 40);
-    const affLabel = Aff && Aff.tier ? Aff.tier(affVal).label : (affVal >= 80 ? '铁哥们' : affVal >= 50 ? '熟了' : '普通交情');
+    const affLabel = Aff && Aff.label ? Aff.label(affVal) : (affVal >= 80 ? '铁哥们' : affVal >= 50 ? '熟了' : '普通交情');
 
     const core = {
       ym: targetYm, year: y, month: mo, daysInMonth: totalDays, isCurrentMonth,
