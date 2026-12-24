@@ -9,7 +9,7 @@
 - [x] M3 F15 可选「哟齁齁齁」语音（程序合成 OGG + `pet/voice.js` + 接上 `mute` 默认静音 + 设置开关与试听）
 - [x] M4 成就内容补充（25 → 36 个，接上 2.2/2.3 统计与摸鱼时长）+ F10 延期确认 + 测试
 - [x] M5 全量测试 + 回归 + xvfb 验证：npm test 160 个全过；edge-test 0 失败；冒烟 18s 无报错；xvfb 实截月度摸鱼报告图、语音开关、36 成就页，并录制 `docs/preview/preview-v2.3.gif`（修复了 panel.js 的 nowMs 引用、createPanel 的 query 传参、pet.js 的 voice/idleish/edgeState 接线）
-- [ ] M6 打包（<100MB）+ 高清包（无新精灵）+ `preview-v2.3.gif`（≤3MB）+ 文档 + 扫描 + Push / Tag / Release
+- [x] M6 打包（安装包 97,844,327 字节 <100MB）+ 高清包（48,720,598 字节，精灵内容同 2.1.0/2.2.0）+ `preview-v2.3.gif`（268KB）+ CHANGELOG / README / ROADMAP + 敏感信息扫描 + Push / Tag / Release
 
 ## 决定
 - **F10 坐标题栏：继续延期**。2.2.0 安装包已 97.82MB，离 100MB 只剩约 2.18MB，放不下原生 Win32 模块（koffi 等），且置顶挡按钮和 DPI/多屏问题未变。
