@@ -425,7 +425,7 @@
     $('ver').textContent = 'v' + init.version;
     if ($('hd-hint')) {
       $('hd-hint').textContent = init.hdSprites
-        ? '画面清晰度：已加载高清精灵包（与 1.4 / 1.5 同级）。'
+        ? (init.hdStale ? '画面清晰度：当前是旧版高清精灵包，旧动作仍是高清，缺少的新奶家人用安装包里的压缩版。请重新下载 NaiwaPet-HD-Sprites-' + init.version + '.zip。' : '画面清晰度：已加载高清精灵包（与 1.4 / 1.5 同级）。')
         : '画面清晰度：当前是安装包里的压缩版，会有点模糊。把 NaiwaPet-HD-Sprites-' + init.version + '.zip 解压到 %APPDATA%\\NaiwaPet\\ 或安装目录（解压后应出现 sprites-hd 文件夹），或把 zip 直接放到这两个位置后重新打开奶蛙，即可恢复原清晰度。';
     }
     buildFreq(); fillForm(); fillSettings(); tick();

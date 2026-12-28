@@ -772,7 +772,7 @@ function setupIpc() {
     pumpEat();
   });
 
-  ipcMain.handle('settings:get', () => { todayMoyu(); return { settings: settings(), presets: FREQ_PRESETS, platform: process.platform, version: app.getVersion(), clockOffset, hdSprites: Hd.status().active, pomo: timers ? timers.pomoInfo() : null }; });
+  ipcMain.handle('settings:get', () => { todayMoyu(); return { settings: settings(), presets: FREQ_PRESETS, platform: process.platform, version: app.getVersion(), clockOffset, hdSprites: Hd.status().active, hdStale: Hd.status().stale, pomo: timers ? timers.pomoInfo() : null }; });
   ipcMain.handle('settings:set', (_e, patch) => updateSettings(patch));
   ipcMain.handle('moyu:toggle', () => { toggleMoyu(); return settings(); });
   ipcMain.handle('moyu:reset', () => updateSettings({ moyu: { date: Salary.dateKey(nowMs()), sessions: [], activeStart: null } }));

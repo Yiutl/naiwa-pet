@@ -54,3 +54,8 @@ progress21/
 progress22/
 progress23/
 src/renderer/pet/sprites/*.webp
+
+# 2.4 奶家人中间帧
+art/guests24/frames2/
+art/guests24/rejected/
+progress24/

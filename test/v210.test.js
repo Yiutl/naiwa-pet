@@ -259,13 +259,13 @@ test('高清包升级：userData 里是旧包（没有 2.1 新动作）+ 有 2.1
   try {
     assert.equal(Hd.maybeInstall(app), path.resolve(dir, 'sprites-hd'), '没有 zip → 继续用旧包');
     assert.equal(Hd.isFresh(path.join(dir, 'sprites-hd')), false);
-    const src = path.join(dir, 'zsrc'); mk(path.join(src, 'sprites-hd'), ['pet/2x/idle.webp', 'pet/2x/pushup.webp']);
+    const src = path.join(dir, 'zsrc'); mk(path.join(src, 'sprites-hd'), ['pet/2x/idle.webp', 'pet/2x/pushup.webp', 'characters/dounai/sprites/sprites.json']);
     execFileSync('python3', ['-c', 'import shutil,sys; shutil.make_archive(sys.argv[1], "zip", sys.argv[2], "sprites-hd")', path.join(dir, 'NaiwaPet-HD-Sprites-2.1.0'), src]);
     const r = Hd.maybeInstall(app);
     assert.equal(r, path.join(dir, 'sprites-hd'));
     assert.ok(Hd.isFresh(r), '解压后是新包');
     // 旧 zip 场景：签名一致就不重解
-    fs.rmSync(path.join(dir, 'sprites-hd', 'pet', '2x', 'pushup.webp'));
+    fs.rmSync(path.join(dir, 'sprites-hd', 'characters', 'dounai', 'sprites', 'sprites.json'));
     const t0 = fs.statSync(path.join(dir, 'sprites-hd', 'pet', '2x', 'idle.webp')).mtimeMs;
     assert.equal(Hd.maybeInstall(app), path.resolve(dir, 'sprites-hd'));
     assert.ok(!Hd.isFresh(path.join(dir, 'sprites-hd')), '同一个 zip 已解过 → 不再重解');

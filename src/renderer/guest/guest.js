@@ -33,7 +33,7 @@
       sheets[id] = {};
       await Promise.all(Object.values(c.sprites.actions).map((a) => new Promise((res) => {
         const im = new Image(); im.onload = () => res(); im.onerror = () => { console.error('sprite load failed', c.base + a.file); res(); };
-        im.src = c.base + a.file; sheets[id][a.file] = im;
+        im.src = a.url || (c.base + a.file); sheets[id][a.file] = im;
       })));
     }));
   }
@@ -53,7 +53,7 @@
   }
   function drawSprite(g, clip, t, a0) {
     if (g.held && clip === g.clip) { clip = 'idle'; t = 0; }   // 2.1 拿在手里：定在待机的第一格（客人没有“被拎着”的精灵），配合下面的晃动
-    const c = chars[g.cid], a = c.sprites.actions[clip], K = c.sprites.sheetScale;
+    const c = chars[g.cid], a = c.sprites.actions[clip], K = a.sheetScale || c.sprites.sheetScale;
     const im = sheets[g.cid] && sheets[g.cid][a.file]; if (!im || !im.complete || !im.naturalWidth) return;
     const cell = frameOf(g, clip, t);
     const sx = (cell % a.cols) * a.fw, sy = Math.floor(cell / a.cols) * a.fh;
