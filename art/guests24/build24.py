@@ -9,9 +9,9 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 K, Q = 1.5, 82
 CHARS = {
- 'nairenyu': dict(stand=220, stage=(560, 560), sig='splash', mouth=(0.16, 0.78)),
+ 'nairenyu': dict(stand=220, stage=(560, 560), sig='splash', mouth=(0.13, 0.83)),
  'naishu':   dict(stand=160, stage=(420, 400), sig='steal',  mouth=(0.10, 0.62)),
- 'naihema':  dict(stand=290, stage=(560, 480), sig='yawn',   mouth=(0.12, 0.73)),
+ 'naihema':  dict(stand=290, stage=(560, 480), sig='yawn',   mouth=(0.02, 0.82)),
  'dounai':   dict(stand=210, stage=(440, 400), sig='answer', mouth=(0.08, 0.66)),
 }
 
