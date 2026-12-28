@@ -402,7 +402,7 @@ export function createVisits(h) {
     const f = faceFrog(gid);
     const act = c.clips.signature;
     const total = dur(cid, act);
-    const hit = Math.min(total * 0.45, mark(cid, act, 'hit', 1.1));
+    const hit = Math.min(total * (cid === 'naidan' ? 0.7 : 0.45), mark(cid, act, 'hit', 1.1));
     say(gid, cid, act, 2600);
     play(gid, cid, 'signature', { loop: false });
     await sleep(hit * 1000);
@@ -426,6 +426,15 @@ export function createVisits(h) {
       await sleep(1600);
       gcmd({ op: 'fx', kind: 'poof', x: fx, y: foot - 120 * k, dur: 0.6 });
       h.frogPlay('shock', { say: pick(['……吐出来了。', '我还活着。', '……谢谢，不用再来。']) });
+    } else if (cid === 'naigou') {
+      gcmd({ op: 'fx', kind: 'hearts', gid, n: 5, toX: fx, delay: 0.1, dur: 1.6 });
+      await sleep(650);
+      h.frogPlay('sideEye', { say: pick(c.lines.frog), mirror: fx > gp.x });
+    } else if (cid === 'naidan') {
+      gcmd({ op: 'fx', kind: 'burst', x: gp.x, y: foot - c.stand * 0.6 * k, dur: 0.5 });
+      await sleep(150);
+      h.frogPlay('shock', { say: pick(c.lines.frog) });
+      await sleep(500);
     } else if (cid === 'dounai') {
       gcmd({ op: 'fx', kind: 'think', gid, dur: 1.8 });
       await sleep(500);
@@ -461,7 +470,7 @@ export function createVisits(h) {
       }
       await sleep(2800);
       for (const o of list) { idleG(o.gid, o.cid); faceFrog(o.gid); }
-      if (kind === 'sea') say(a.gid, a.cid, 'pair', 2000);
+      if (kind === 'sea' || kind === 'dogegg') say(a.gid, a.cid, 'pair', 2000);
       else gcmd({ op: 'say', gid: a.gid, text: pick(['你怎么知道！……我只偷了两块。', '诬陷！那是饼干自己进我嘴里的。']), ms: 2200 });
       h.frogPlay('laugh', {});
       await sleep(1800);
@@ -502,7 +511,8 @@ export function createVisits(h) {
     if (intimate) ids.push('couple');
     const k = h.k();
     const L = layout(ids, k); if (!L) { log('no room'); return false; }
-    cur = { kind, aborted: false, naps: [], flicks: 0, joy: false, t0: performance.now(), flicksIdle: () => true, opts };
+    cur = { kind, aborted: false, naps: [], flicks: 0, joy: false, t0: performance.now(), flicksIdle: () => true, opts, guestSide: -L.dir };
+    if (kind === 'dogegg') h.affect('meet_dogegg');
     cur.linger = rnd(...chr(ids[0]).visit.linger) * 1000;
     cur.flicksIdle = () => !cur || performance.now() - flickLast > 2500;
     const ctx = { flicks: 0, joy: false, intimate, avenge: !!opts.avenge, weapons: !!opts.weapons, weaponsUsed: 0, remainMs: () => Math.max(0, cur.linger - (performance.now() - cur.t0) + 8000) };
@@ -630,6 +640,8 @@ export function createVisits(h) {
     async with_nairenyu(gid, cid) { await newInteraction(gid, cid); },
     async with_naishu(gid, cid) { await newInteraction(gid, cid); },
     async with_naihema(gid, cid) { await newInteraction(gid, cid); },
+    async with_naigou(gid, cid) { await newInteraction(gid, cid); },
+    async with_naidan(gid, cid) { await newInteraction(gid, cid); },
     async with_dounai(gid, cid) { await newInteraction(gid, cid); },
     async hi5(gid, cid) {
       const f = await approach(gid, cid, 92), k = h.k();
@@ -773,5 +785,5 @@ export function createVisits(h) {
     if (key === lastFB) return; lastFB = key;
     gcmd({ op: 'frogBub', r: r || null });
   }
-  return { begin, helpEat, abort, tick, avenge, frogBubble, menuFor, choose, userMoved, hold, get held() { return held.size; }, get visiting() { return !!cur; }, get interactive() { return !!(cur && cur.inter); }, setNext(ms) { nextAt = Date.now() + ms; } };
+  return { guestSide: () => (cur && cur.guestSide) || 0, begin, helpEat, abort, tick, avenge, frogBubble, menuFor, choose, userMoved, hold, get held() { return held.size; }, get visiting() { return !!cur; }, get interactive() { return !!(cur && cur.inter); }, setNext(ms) { nextAt = Date.now() + ms; } };
 }

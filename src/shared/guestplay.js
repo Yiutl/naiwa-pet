@@ -12,11 +12,13 @@
     nairenyu: [['walk', '用尾巴蹦一蹦'], ['signature', '甩鳍泼水'], ['leave', '挥鳍告别']],
     naishu: [['walk', '鬼鬼祟祟走两步'], ['signature', '啃饼干'], ['leave', '挥手告别']],
     naihema: [['walk', '慢慢走两步'], ['signature', '打个大哈欠'], ['leave', '挥手告别']],
+    naigou: [['walk', '颠颠走两步'], ['signature', '叼骨头献宝'], ['leave', '挥手告别']],
+    naidan: [['walk', '晃晃走两步'], ['signature', '缩进蛋壳再蹦出来'], ['leave', '举壳告别']],
     dounai: [['walk', '扭扭走两步'], ['signature', '深度思考一下'], ['leave', '鞠躬告别']],
   };
   /** 和奶蛙的互动（2.0 新增，代码拼的动画）：名字 → { label, who } */
   const PLAYS = {
-    hi5: { label: '和奶蛙击掌', who: ['naizhu', 'naitao', 'sigma', 'nairenyu', 'naishu', 'naihema', 'dounai'] },
+    hi5: { label: '和奶蛙击掌', who: ['naizhu', 'naitao', 'sigma', 'nairenyu', 'naishu', 'naihema', 'dounai', 'naigou', 'naidan'] },
     hug: { label: '和奶蛙贴贴', who: ['naizhu', 'naitao'] },
     feed: { label: '喂奶蛙吃东西', who: ['naizhu', 'naitao'] },
     flick: { label: '弹奶蛙脑门', who: ['sigma'] },
@@ -25,6 +27,8 @@
     with_nairenyu: { label: '给奶蛙泼水', who: ['nairenyu'] },
     with_naishu: { label: '偷奶蛙的零食', who: ['naishu'] },
     with_naihema: { label: '打哈欠吞掉奶蛙', who: ['naihema'] },
+    with_naigou: { label: '给奶蛙献上宝贝骨头', who: ['naigou'] },
+    with_naidan: { label: '突然蹦出来吓奶蛙', who: ['naidan'] },
     with_dounai: { label: '给奶蛙一个 AI 回答', who: ['dounai'] },
   };
   /** 没人点就自己走的时间（毫秒） */

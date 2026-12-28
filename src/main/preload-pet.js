@@ -42,6 +42,10 @@ contextBridge.exposeInMainWorld('naiwa', {
   onClock: on('clock'),
   onShot: on('shot:cmd'),
   chars: () => ipcRenderer.invoke('chars:get'),
+  stageOwners: (o) => ipcRenderer.send('pet:stageOwners', o),
+  onDance: on('pet:dance'),
+  danceStatus: (d) => ipcRenderer.send('dance:status', d),
+  danceSource: () => ipcRenderer.invoke('dance:source'),
   stage: (v) => ipcRenderer.invoke('pet:stage', !!v),      // 2.0 舞台模式：开 → { rect, off, gk, alpha } | null
   onStage: on('pet:stage'),                                 // 主进程强制收场（拖拽 / 隐藏 / 换屏 / 改大小）
   onStageOpts: on('pet:stageOpts'),

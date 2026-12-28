@@ -111,7 +111,7 @@ function copyDir(src, dst) {
 
 // 2.4：没有新奶家人的高清包算「旧包」。有更新的 zip 就重新解压换掉；
 // 没有就继续用旧包，缺的新动作由 bundledFallback 用安装包里的压缩版顶上。
-const FRESH = ['characters', 'dounai', 'sprites', 'sprites.json'];
+const FRESH = ['characters', 'naidan', 'sprites', 'sprites.json'];
 function isFresh(root) { return !!root && exists(path.join(root, ...FRESH)); }
 function zipSig(z) { try { const st = fs.statSync(z); return path.basename(z) + ':' + st.size; } catch (_) { return ''; } }
 

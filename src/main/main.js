@@ -1,5 +1,5 @@
 // 奶蛙桌宠 · 主进程
-const { app, BrowserWindow, ipcMain, screen, Tray, Menu, globalShortcut, shell, nativeImage, protocol, net, powerMonitor, clipboard, dialog } = require('electron');
+const { app, BrowserWindow, ipcMain, session, desktopCapturer, screen, Tray, Menu, globalShortcut, shell, nativeImage, protocol, net, powerMonitor, clipboard, dialog } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { Store, FREQ_PRESETS } = require('./store');
@@ -19,6 +19,8 @@ const Visit = require('../shared/visit');
 const Guests = require('./guests');
 const Stage = require('./stage');
 const Hd = require('./hd-sprites');
+const Beat = require('../shared/beat');
+const Crowd = require('../shared/crowd');
 const Timers = require('./timers');
 const Meetings = require('./meetings');   // 2.2 F8
 const Report = require('../shared/report');   // 2.3 F13
@@ -98,7 +100,15 @@ function applySettings(prev) {
   const s = settings();
   if (pet && !pet.isDestroyed()) {
     if (!prev || prev.scale !== s.scale) resizePet();
-    else if (stage && prev.guest && JSON.stringify(prev.guest) !== JSON.stringify(s.guest)) sendPet('pet:stageOpts', s.guest);
+    else if (stage && prev.guest && JSON.stringify(prev.guest) !== JSON.stringify(s.guest)) {
+      sendPet('pet:stageOpts', s.guest);
+      // 只有同伴时改大了客人：重开舞台，给客人留够高度
+      if (stage.guest === false) {
+        const go = guestOpts();
+        const want = Stage.stageRect(petBounds(), stage.wa, kNow(), go.gk * Math.max(1, ...Object.values(go.sizes))).height;
+        if (want > stage.rect.height + 1) stageOff('guestSize');
+      }
+    }
     if (!eating) { if (s.hidden || (timers && timers.boss)) { stageOff('hidden'); pet.hide(); } else if (!pet.isVisible()) pet.showInactive(); }
   }
   if (!prev || prev.launchAtStartup !== s.launchAtStartup) {
@@ -235,15 +245,19 @@ function settlePet(why) {
   if (process.env.NAIWA_DEBUG) console.log('[naiwa] settle', why, JSON.stringify(b0), '→', JSON.stringify(b), 'sf', d.scaleFactor);
   sendPet('pet:bounds', { ...b, scaleFactor: d.scaleFactor, workArea: d.workArea });
 }
+let resizedStage = null;
 function resizePet() {
   if (!pet) return;
+  // 舞台关闭时已经按新尺寸恢复窗口，所以要提前记下舞台底边
+  const stageBottom = stage ? stage.rect.y + stage.rect.height : null;
   stageOff('scale');
   lockPetSize();
   const { w, h } = petSize();
   const b = pet.getBounds();
-  const bottom = b.y + b.height;
+  const bottom = stageBottom != null ? stageBottom : b.y + b.height;
   placePet(b.x, bottom - h);
   settlePet('resize');
+  resizedStage = stageBottom != null ? { bottom: stageBottom, at: Date.now() } : null;
 }
 
 function startCursorTicker(ms) {
@@ -431,6 +445,7 @@ function rebuildTrayMenu() {
     { label: '活跃度', submenu: freqItems },
     { label: '让奶蛙做个动作', submenu: actions },
     { label: '互动', submenu: interactItems() },
+    ...partyItems(),
     wardrobeItem(),
     spitItem(),
     { type: 'separator' },
@@ -485,7 +500,7 @@ function setupTimers() {
   sense.start();
   timers = Timers.create({
     settings, nowMs, sendPet, meetings,
-    ctx: () => { const m = modeNow(); return { hidden: !!settings().hidden, stage: !!stage, edge: !!edge, working: m.mode !== 'off' }; },
+    ctx: () => { const m = modeNow(); return { hidden: !!settings().hidden, stage: !!(stage && stage.guest !== false), edge: !!edge, working: m.mode !== 'off' }; },
     idleMs: () => (process.env.NAIWA_IDLE_MS ? Number(process.env.NAIWA_IDLE_MS) : (() => { try { return powerMonitor.getSystemIdleTime() * 1000; } catch (_) { return 0; } })()),
     onChange: () => { rebuildTrayMenu(); if (panel && !panel.isDestroyed()) panel.webContents.send('pomo', timers.pomoInfo()); },
   });
@@ -512,6 +527,26 @@ function createTray() {
   } catch (e) { console.warn('[naiwa] tray unavailable:', e.message); }
 }
 
+// 2.5 跳舞和多只奶蛙菜单
+function partyItems() {
+  const d = Beat.cfg(settings()), c = Crowd.cfg(settings());
+  return [
+    { label: '跟着节拍跳舞', submenu: [
+      { label: '跟着节拍跳舞', type: 'checkbox', checked: d.on, click: (it) => updateSettings({ dance: { on: !!it.checked } }) },
+      { type: 'separator' },
+      ...Object.entries(Beat.SENS).map(([v, o]) => ({ label: '灵敏度：' + o.label, type: 'radio', checked: d.sensitivity === v, click: () => updateSettings({ dance: { sensitivity: v } }) })),
+      { type: 'separator' },
+      { label: '试跳一段', click: () => { edgeExit('menu', true); sendPet('pet:dance', { op: 'trial', bpm: 120 }); } },
+      { label: '手动打一拍', click: () => sendPet('pet:dance', { op: 'beat' }) },
+      { label: '停止试跳', click: () => sendPet('pet:dance', { op: 'stop' }) },
+    ] },
+    { label: '多只奶蛙', submenu: [
+      ...[1, 2, 3, 4].map((n) => ({ label: n === 1 ? '1 只（只有主奶蛙）' : n + ' 只', type: 'radio', checked: c.count === n, click: () => updateSettings({ crowd: { count: n } }) })),
+      { type: 'separator' },
+      { label: '同伴戴小帽子、体型略有不同', type: 'checkbox', checked: c.distinct, click: (it) => updateSettings({ crowd: { distinct: !!it.checked } }) },
+    ] },
+  ];
+}
 function petContextMenu() {
   const s = settings();
   const moyuOn = !!(s.moyu && s.moyu.activeStart);
@@ -527,6 +562,7 @@ function petContextMenu() {
     { label: '活跃度', submenu: Object.entries(FREQ_PRESETS).map(([k, v]) => ({ label: v.label, type: 'radio', checked: s.freq === k, click: () => updateSettings({ freq: k }) })) },
     { label: '让奶蛙做个动作', submenu: actionItems() },
     friendsItem(),
+    ...partyItems(),
     wardrobeItem(),
     spitItem(),
     { type: 'separator' },
@@ -647,6 +683,24 @@ function affDecay() {
   if (c.value < 15 && was >= 15) affect('starved', { satiety: c });
   else if (Math.abs(c.value - was) >= 1) updateSettings({ satiety: c });
 }
+// 2.5 F4：只允许桌宠窗口在用户开启跳舞后采集 Windows 系统回环音频
+function canCaptureDance(sender) {
+  return !!(process.platform === 'win32' && pet && !pet.isDestroyed() && sender === pet.webContents && Beat.cfg(settings()).on && !settings().hidden && !(timers && timers.boss));
+}
+function setupDanceCapture() {
+  if (process.platform !== 'win32') return;
+  try {
+    session.defaultSession.setDisplayMediaRequestHandler(async (request, callback) => {
+      try {
+        const sender = request.frame ? require('electron').webContents.fromFrame(request.frame) : null;
+        if (!canCaptureDance(sender)) return callback({});
+        const src = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 0, height: 0 } });
+        if (!src.length || !canCaptureDance(sender)) return callback({});
+        callback({ video: src[0], audio: 'loopback' });
+      } catch (_) { try { callback({}); } catch (__) {} }
+    });
+  } catch (e) { console.warn('[naiwa] dance capture unavailable:', e && e.message); }
+}
 function setupGuests() {
   characters = Guests.loadCharacters(path.join(__dirname, '..', 'characters'), Hd.charSpriteDir);
   if (process.env.NAIWA_DEBUG) console.log('[naiwa] characters:', characters.map((c) => c.id).join(','), characters[0] && characters[0].base);
@@ -660,7 +714,18 @@ function guestOpts() {
 function stageOn() {
   if (stage) return { rect: stage.rect, off: stage.off, ...guestOpts() };
   if (!pet || pet.isDestroyed() || !Stage.canStage({ visible: pet.isVisible(), edge: !!edge, dragging: !!dragTimer, eating, shot: !!SHOT_DIR })) return null;
-  const b = pet.getBounds(), disp = screen.getDisplayMatching(b), wa = disp.workArea;
+  let b = pet.getBounds();
+  // 系统偶尔会在改大小后把窗口留在旧位置；重开舞台前恢复到原来的底边
+  if (resizedStage) {
+    const r = resizedStage; resizedStage = null;
+    if (Date.now() - r.at < 5000 && Math.abs(b.y + b.height - r.bottom) > 1) {
+      const { w, h } = petSize();
+      placePet(b.x, r.bottom - h);
+      b = pet.getBounds();
+      sendPet('pet:bounds', { ...b, scaleFactor: screen.getDisplayMatching(b).scaleFactor, workArea: screen.getDisplayMatching(b).workArea });
+    }
+  }
+  const disp = screen.getDisplayMatching(b), wa = disp.workArea;
   const go = guestOpts();
   const r0 = Stage.stageRect(b, wa, kNow(), go.gk * Math.max(1, ...Object.values(go.sizes)));
   const sn = G.snapToDeviceGrid({ x: r0.x, y: r0.y }, disp.scaleFactor);
@@ -698,7 +763,7 @@ function setupIpc() {
     e.sender.send('belly', belly);
     pumpEat();
   });
-  ipcMain.handle('pet:init', () => ({ settings: settings(), bounds: petBounds(), presets: FREQ_PRESETS, shot: !!SHOT_DIR, lines: loadLines(), clockOffset, dropTest: process.env.NAIWA_DROP || '', autoConfirm: process.env.NAIWA_AUTOCONFIRM || '', visitTest: process.env.NAIWA_VISIT || '', guestPlayTest: process.env.NAIWA_GUESTPLAY || '', guestClickTest: Number(process.env.NAIWA_GUESTCLICK) || 0, visitAt: Number(process.env.NAIWA_VISIT_AT) || 0, guestPlayAt: Number(process.env.NAIWA_GUESTPLAY_AT) || 0, weaponSeq: process.env.NAIWA_WEAPONS || '', duoSeq: process.env.NAIWA_DUO || '', debug: !!process.env.NAIWA_DEBUG, hdPetBase: Hd.status().petBase, hdOnly: process.env.NAIWA_HD_ONLY !== '0', hdSprites: Hd.status().active, edge: edge ? { side: edge.side, phase: edge.phase, workArea: edge.wa } : null, pomo: timers ? timers.pomoInfo() : null, dashTest: process.env.NAIWA_DASH || '', guestDragTest: process.env.NAIWA_GUESTDRAG || '', exerciseTest: process.env.NAIWA_EXERCISE || '', senseSim: process.env.NAIWA_SENSE_SIM || '', monthEndYm: (() => { const st = settings(); const ym = process.env.NAIWA_MONTH_END || Report.monthEndTarget(st.moyuArchive, nowMs()); return (ym && st.lastReportPrompt !== ym) ? ym : ''; })() }));
+  ipcMain.handle('pet:init', () => ({ platform: process.platform, danceBpm: Beat.parseBpm(process.env.NAIWA_DANCE_BPM), settings: settings(), bounds: petBounds(), presets: FREQ_PRESETS, shot: !!SHOT_DIR, lines: loadLines(), clockOffset, dropTest: process.env.NAIWA_DROP || '', autoConfirm: process.env.NAIWA_AUTOCONFIRM || '', visitTest: process.env.NAIWA_VISIT || '', guestPlayTest: process.env.NAIWA_GUESTPLAY || '', guestClickTest: Number(process.env.NAIWA_GUESTCLICK) || 0, visitAt: Number(process.env.NAIWA_VISIT_AT) || 0, guestPlayAt: Number(process.env.NAIWA_GUESTPLAY_AT) || 0, weaponSeq: process.env.NAIWA_WEAPONS || '', duoSeq: process.env.NAIWA_DUO || '', debug: !!process.env.NAIWA_DEBUG, hdPetBase: Hd.status().petBase, hdOnly: process.env.NAIWA_HD_ONLY !== '0', hdSprites: Hd.status().active, edge: edge ? { side: edge.side, phase: edge.phase, workArea: edge.wa } : null, pomo: timers ? timers.pomoInfo() : null, dashTest: process.env.NAIWA_DASH || '', guestDragTest: process.env.NAIWA_GUESTDRAG || '', exerciseTest: process.env.NAIWA_EXERCISE || '', senseSim: process.env.NAIWA_SENSE_SIM || '', monthEndYm: (() => { const st = settings(); const ym = process.env.NAIWA_MONTH_END || Report.monthEndTarget(st.moyuArchive, nowMs()); return (ym && st.lastReportPrompt !== ym) ? ym : ''; })() }));
   ipcMain.on('pet:plainHover', () => {   // R1：透明处的普通移动 → 撤销“接收拖放”的临时可点
     if (!pet || !CLICK_THROUGH) return;
     if (Drop.plainHover(dz) === 'disable') { dropHot = false; if (lastIgnore) pet.setIgnoreMouseEvents(true, { forward: true }); }
@@ -711,6 +776,10 @@ function setupIpc() {
   });
   ipcMain.on('pet:move', (_e, { x, y, free }) => {
     if (!pet || dragTimer || edge) return;
+    // 刚改完大小：忽略渲染进程还没同步的旧高度
+    if (resizedStage && Date.now() - resizedStage.at < 5000 && !free && !stage) {
+      y = resizedStage.bottom - petSize().h;
+    }
     placePet(x, y, { free: !!free });
     if (!free) savePos();
   });
@@ -789,6 +858,27 @@ function setupIpc() {
   // ----- v1.5 奶家人 -----
   ipcMain.handle('chars:get', () => characters);
   ipcMain.handle('pet:stage', (_e, on) => (on ? stageOn() : (stageOff('close'), null)));
+  ipcMain.on('pet:stageOwners', (e, o) => {
+    if (!pet || e.sender !== pet.webContents || !stage || !o) return;
+    stage.guest = !!o.guest;
+  });
+  ipcMain.on('pet:dance', (e, c) => {
+    if (!c || !['trial', 'beat', 'stop', 'retry'].includes(c.op)) return;
+    if (c.op === 'trial') edgeExit('menu', true);
+    sendPet('pet:dance', { op: c.op, bpm: Beat.parseBpm(c.bpm) || 120 });
+  });
+  let danceStatus = { status: 'off', dancing: false, bpm: 0 };
+  ipcMain.on('dance:status', (e, d) => {
+    if (!pet || e.sender !== pet.webContents || !d) return;
+    danceStatus = { status: String(d.status || ''), dancing: !!d.dancing, bpm: Number(d.bpm) || 0 };
+    if (panel && !panel.isDestroyed()) panel.webContents.send('dance:status', danceStatus);
+  });
+  ipcMain.handle('dance:status', () => danceStatus);
+  ipcMain.handle('dance:source', async (e) => {
+    if (!canCaptureDance(e.sender)) return null;
+    try { const src = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 0, height: 0 } }); return src[0] ? src[0].id : null; }
+    catch (_) { return null; }
+  });
   ipcMain.on('guest:menu', (_e, g) => guestMenu(g));
   ipcMain.on('aff:event', (_e, ev) => affect(ev));
   ipcMain.handle('pet:feed', (_e, o) => feedPet(o && o.food, o && o.by));
@@ -851,6 +941,7 @@ app.whenReady().then(async () => {
   store = new Store(app.getPath('userData'));
   Hd.activate(app, protocol, net);
   setupGuests();
+  setupDanceCapture();
   if (SHOT_DIR) { setupIpc(); return require('./shot').run({ store, setClock, createPet, createPanel, getPet: () => pet, getPanel: () => panel, sendPet, updateSettings, enqueueEat }); }
   setupIpc();
   todayMoyu();

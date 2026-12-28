@@ -115,6 +115,7 @@ CFG = {
   'pullup':  dict(seq=all_, despill=True, h0=317),
   'bend':    dict(seq=all_, despill=True, h0=317),
   'dash':    dict(seq=lambda fs: list(range(0, 23)), despill=True, h0=317),
+  'dance':   dict(seq=loopdrop, loop=True, despill=True),   # 2.5 F4
   'dashRun': dict(seq=lambda fs: list(range(23, 35)), loop=True, despill=True, h0=317, src='dash'),
 }
 only = set(sys.argv[1:])

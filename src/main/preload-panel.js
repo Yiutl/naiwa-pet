@@ -19,6 +19,9 @@ contextBridge.exposeInMainWorld('naiwa', {
   reportCopy: (dataUrl) => ipcRenderer.invoke('report:copy', dataUrl),
   reportGenerated: () => ipcRenderer.send('report:generated'),
   onReportOpen: (cb) => ipcRenderer.on('report:open', (_e, ym) => cb(ym)),
+  dance: (op, bpm) => ipcRenderer.send('pet:dance', { op, bpm }),
+  danceStatus: () => ipcRenderer.invoke('dance:status'),
+  onDanceStatus: (cb) => ipcRenderer.on('dance:status', (_e, d) => cb(d)),
   voiceTest: (kind) => ipcRenderer.send('voice:test', kind || 'laugh'),   // 2.3 F15
   onSettings: (cb) => ipcRenderer.on('settings', (_e, d) => cb(d)),
   onTab: (cb) => ipcRenderer.on('panel:tab', (_e, d) => cb(d)),

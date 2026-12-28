@@ -25,6 +25,8 @@ const DEFAULTS = {
   outfit: 'auto',        // 衣柜：auto / none / 某套衣服的 id
   skipEatConfirm: false, // 拖文件喂奶蛙时不再确认
   bellyHint: true,
+  dance: { on: false, sensitivity: 'normal' },   // 2.5 F4：默认关闭，用户开启后才分析系统声音
+  crowd: { count: 1, distinct: true },          // 2.5 F14：同屏奶蛙数量（含主奶蛙）
   visits: true,          // v1.5：奶家人串门
   intimate: true,        // v1.6：奶家人亲密互动（奶猪＆奶桃的暧昧小剧场）
   edgeHide: true,        // v1.7：拖到左 / 右 / 上边松手就贴边隐藏

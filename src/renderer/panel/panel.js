@@ -245,6 +245,41 @@
   }
   for (const b of $('s-rest').children) b.onclick = async () => { settings = await api.set({ restMinutes: +b.dataset.v }); fillSettings(); };
   $('s-rest-custom').addEventListener('change', async (e) => { const v = Math.round(+e.target.value); if (v >= 1 && v <= 600) { settings = await api.set({ restMinutes: v }); fillSettings(); } });
+  // 2.5 跳舞与多只奶蛙
+  function fillParty() {
+    if (!settings || !$('s-dance')) return;
+    const d = settings.dance || {}, c = settings.crowd || {};
+    $('s-dance').checked = d.on === true;
+    for (const b of $('s-dance-sens').children) b.setAttribute('aria-checked', String(b.dataset.v === (d.sensitivity || 'normal')));
+    for (const b of $('s-crowd').children) b.setAttribute('aria-checked', String(+b.dataset.v === (Number(c.count) || 1)));
+    $('s-crowd-distinct').checked = c.distinct !== false;
+  }
+  if ($('s-dance')) {
+    const setParty = async (patch) => { settings = await api.set(patch); fillSettings(); };
+    $('s-dance').addEventListener('change', (e) => setParty({ dance: { on: e.target.checked } }));
+    for (const b of $('s-dance-sens').children) b.onclick = () => setParty({ dance: { sensitivity: b.dataset.v } });
+    for (const b of $('s-crowd').children) b.onclick = () => setParty({ crowd: { count: +b.dataset.v } });
+    $('s-crowd-distinct').addEventListener('change', (e) => setParty({ crowd: { distinct: e.target.checked } }));
+    $('s-dance-trial').onclick = () => api.dance && api.dance('trial', 120);
+    $('s-dance-beat').onclick = () => api.dance && api.dance('beat');
+    $('s-dance-stop').onclick = () => api.dance && api.dance('stop');
+    const showDance = (d) => {
+      if (!d) return;
+      const text = {
+        off: '未开启自动跳舞，也可以点「试跳一段」。',
+        starting: '正在连接系统声音……',
+        listening: '正在听系统声音。',
+        paused: '奶蛙休息或隐藏中，暂停跳舞。',
+        debug: '调试节拍。',
+        unsupported: '当前系统不支持采集系统声音，仍可试跳或手动打拍。',
+        unavailable: '暂时采集不到系统声音，仍可试跳或手动打拍。关闭再开启可重试。',
+      }[d.status] || '';
+      $('s-dance-status').textContent = d.dancing ? `正在跳舞 · ${d.bpm} BPM` + (text ? '　' + text : '') : text;
+    };
+    if (api.onDanceStatus) api.onDanceStatus(showDance);
+    if (api.danceStatus) api.danceStatus().then(showDance).catch(() => {});
+  }
+
   // 2.0 客人设置
   const setGuest = async (patch) => { settings = await api.set({ guest: patch }); fillSettings(); };
   for (const b of $('s-gscale').children) b.onclick = () => setGuest({ scale: +b.dataset.v });
@@ -412,6 +447,7 @@
     $('affNote').textContent = A.tier(v) === 'low' ? '它有点不开心……西格玛会常来看着你。' : A.tier(v) === 'high' ? '很亲了。奶猪和奶桃常来串门。' : '喂它、摸它、陪它，会涨；打它、不理它，会掉。';
   }
   function fillSettings() {
+    fillParty();
     $('s-jp').checked = settings.salary.jpHoliday !== false; $('s-eatconfirm').checked = !settings.skipEatConfirm;
     $('s-visits').checked = settings.visits !== false;
     $('s-intimate').checked = settings.intimate !== false;

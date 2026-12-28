@@ -211,7 +211,7 @@
   }
 
   // 1.7.0：所有客人的气泡一起排版，互相避让，也避开奶蛙自己的气泡（frogBub，另一个窗口传来的屏幕坐标）
-  let frogBub = null;
+  let frogBub = null, extraBubbles = null;
   const Lay = window.NaiwaBubbleLayout;
   function layoutBubbles() {
     const items = [];
@@ -225,6 +225,7 @@
     }
     if (!items.length) return;
     const fixed = frogBub ? [{ x: frogBub.x - rect.x, y: frogBub.y - rect.y, w: frogBub.w, h: frogBub.h }] : [];
+    if (extraBubbles) for (const b of extraBubbles()) fixed.push({ x: b.x - rect.x, y: b.y - rect.y, w: b.w, h: b.h });
     Lay.layout(items, fixed, { width: rect.width, height: rect.height, gap: 6 * k, pad: 4 });
     for (const it of items) {
       const el = it.b.el;
@@ -455,7 +456,7 @@
   }
   function heldOf(gid) { const g = guests.get(gid); return !!(g && g.held); }
   function posOf(gid) { const g = guests.get(gid); return g ? { x: gx(g), foot: rect.y + FOOT(), face: g.face, cid: g.cid } : null; }
-  return { init, cmd, setOpts, stop, hit, nudge, posOf, heldOf, get running() { return running; }, guests, get fxs() { return fxs; } };
+  return { init, cmd, setOpts, stop, hit, nudge, posOf, heldOf, setExtraBubbles: (f) => { extraBubbles = f; }, get running() { return running; }, guests, get fxs() { return fxs; } };
   }
   window.NaiwaGuestStage = { create };
 })();

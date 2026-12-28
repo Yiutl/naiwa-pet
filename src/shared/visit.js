@@ -4,12 +4,12 @@
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.NaiwaVisit = api;
 })(typeof self !== 'undefined' ? self : this, function () {
-  const NEW = ['nairenyu', 'naishu', 'naihema', 'dounai'];
+  const NEW = ['nairenyu', 'naishu', 'naihema', 'dounai', 'naigou', 'naidan'];
   const MEMBERS = ['naizhu', 'naitao', 'sigma', ...NEW];
-  const MEMBER_LABEL = { naizhu: '奶猪', naitao: '奶桃', sigma: '西格玛奶蛙', nairenyu: '奶人鱼', naishu: '奶鼠', naihema: '奶河马', dounai: '豆奶' };
-  const KINDS = ['pig', 'couple', 'sigma', ...NEW, 'sea', 'snack'];   // pig=奶猪；couple=奶猪+奶桃；sigma=西格玛；sea / snack = 2.4 双人来访
-  const KIND_LABEL = { pig: '奶猪', couple: '奶猪和奶桃', sigma: '西格玛奶蛙', nairenyu: '奶人鱼', naishu: '奶鼠', naihema: '奶河马', dounai: '豆奶', sea: '奶人鱼和奶河马', snack: '奶鼠和豆奶' };
-  const KIND_CHARS = { pig: ['naizhu'], couple: ['naizhu', 'naitao'], sigma: ['sigma'], nairenyu: ['nairenyu'], naishu: ['naishu'], naihema: ['naihema'], dounai: ['dounai'], sea: ['naihema', 'nairenyu'], snack: ['naishu', 'dounai'] };
+  const MEMBER_LABEL = { naizhu: '奶猪', naitao: '奶桃', sigma: '西格玛奶蛙', nairenyu: '奶人鱼', naishu: '奶鼠', naihema: '奶河马', dounai: '豆奶', naigou: '奶狗', naidan: '奶蛋' };
+  const KINDS = ['pig', 'couple', 'sigma', ...NEW, 'sea', 'snack', 'dogegg'];   // pig=奶猪；couple=奶猪+奶桃；sigma=西格玛；sea / snack = 2.4 双人来访
+  const KIND_LABEL = { pig: '奶猪', couple: '奶猪和奶桃', sigma: '西格玛奶蛙', nairenyu: '奶人鱼', naishu: '奶鼠', naihema: '奶河马', dounai: '豆奶', sea: '奶人鱼和奶河马', snack: '奶鼠和豆奶', dogegg: '奶狗和奶蛋' };
+  const KIND_CHARS = { pig: ['naizhu'], couple: ['naizhu', 'naitao'], sigma: ['sigma'], nairenyu: ['nairenyu'], naishu: ['naishu'], naihema: ['naihema'], dounai: ['dounai'], sea: ['naihema', 'nairenyu'], snack: ['naishu', 'dounai'], naigou: ['naigou'], naidan: ['naidan'], dogegg: ['naigou', 'naidan'] };
   const MEMBER_FREQ = { off: 0, less: 0.4, normal: 1, more: 2.5 };
   /** 亲密度 → 各组合的权重。西格玛主要在 <30 来；奶猪、奶桃（和奶猪一起）亲密度越高越常来。 */
   function weights(value, guest) {
@@ -18,7 +18,7 @@
       pig: 2 + v / 25,
       couple: v < 30 ? 0.3 : 0.5 + (v - 30) / 25,
       sigma: v < 30 ? 5 : v < 60 ? 0.6 : 0.15,
-      nairenyu: 2.2, naishu: 2.2, naihema: 2.2, dounai: 2.2,
+      nairenyu: 2.2, naishu: 2.2, naihema: 2.2, dounai: 2.2, naigou: 2.2, naidan: 2.2, dogegg: 0.8,
       sea: 0.8, snack: 0.8,
     };
     const m = (guest && guest.members) || {};

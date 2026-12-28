@@ -182,6 +182,29 @@
       </details>
     </div>
 
+    <!-- 2.5 跳舞与多只奶蛙 -->
+    <div class="group" id="g-dance">
+      <label class="toggle"><span><b>跟着节拍跳舞</b><small>Windows 上分析电脑正在播放的音乐或视频声音，只在本机实时分析，不录音</small></span><input type="checkbox" id="s-dance"><i></i></label>
+      <div class="row sm"><span class="label">节拍灵敏度</span></div>
+      <div class="seg seg3" id="s-dance-sens" role="radiogroup" aria-label="节拍灵敏度">
+        <button data-v="low" role="radio">低</button><button data-v="normal" role="radio">中</button><button data-v="high" role="radio">高</button>
+      </div>
+      <div class="seg seg3" style="margin-top:10px">
+        <button type="button" id="s-dance-trial">试跳一段</button>
+        <button type="button" id="s-dance-beat">手动打一拍</button>
+        <button type="button" id="s-dance-stop">停止试跳</button>
+      </div>
+      <div class="hint" id="s-dance-status" style="margin-top:8px;font-size:12px;opacity:.75"></div>
+    </div>
+
+    <div class="group" id="g-crowd">
+      <div class="row"><span class="label">同屏奶蛙数量</span><span class="sub">同伴和主奶蛙在同一个窗口里</span></div>
+      <div class="seg" id="s-crowd" role="radiogroup" aria-label="同屏奶蛙数量">
+        <button data-v="1" role="radio">1 只</button><button data-v="2" role="radio">2 只</button><button data-v="3" role="radio">3 只</button><button data-v="4" role="radio">4 只</button>
+      </div>
+      <label class="toggle" style="margin-top:10px"><span><b>区分同伴</b><small>同伴戴随机小帽子，体型略有不同</small></span><input type="checkbox" id="s-crowd-distinct"><i></i></label>
+    </div>
+
     <!-- 2.1 提醒 -->
     <div class="group" id="g-remind">
       <div class="remind-head"><span class="label">提醒</span><small>奶蛙睡着会被轻轻叫醒；贴边时只探头说一句；人不在电脑前就先憋着</small></div>

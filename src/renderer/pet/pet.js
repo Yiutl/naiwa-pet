@@ -4,6 +4,8 @@ import { createVisits } from './visits.js';
 import { createStage } from './stage.js';
 import { createRemind } from './remind.js';
 import { createSense, drawSweat } from './sense.js';
+import { createDance } from './dance.js';
+import { createCrowd } from './crowd.js';
 import { createVoice } from './voice.js';   // 2.2 系统感知
 
 const api = window.naiwa;
@@ -40,6 +42,7 @@ function clockNow() { return Date.now() + clockOffset; }
 let autoConfirm = '', debug = false, booted = false;
 let coverUntil = 0, coverFrom = 0, swallowAnim = null;           // v1.6：捂眼（从指缝偷看）
 let edgeState = null;                      // 1.7.0 贴边隐藏：{ side: left|right|top, phase: hidden|peek, workArea }
+let dance = null, crowd = null, bossHidden = false, lastMainBounds = null;   // 2.5
 let visits = null, visiting = false, stg = null;   // 2.0 stg：舞台模式（客人画在本窗口）      // v1.5：奶家人串门导演 / 正在串门（奶蛙不乱走）
 const Aff = window.NaiwaAffection;
 function affValue() { return Aff.clamp(settings && settings.affection ? settings.affection.value : Aff.DEFAULT); }
@@ -89,7 +92,8 @@ function ensureHi(name) {
     .catch(() => { done(); console.warn('2x sprite load failed', name); });
 }
 function evictHi() {
-  const names = Object.keys(sheets2).filter((n) => !HI_PIN.has(n) && !(current && current.sprite === n) && !(resting && n === 'sleepLoop'));
+  const crowdUsed = new Set(crowd && crowd.visible ? crowd.model.list.map((c) => c.held ? 'dangle' : c.anim) : []);
+  const names = Object.keys(sheets2).filter((n) => !crowdUsed.has(n) && !HI_PIN.has(n) && !(current && current.sprite === n) && !(resting && n === 'sleepLoop'));
   names.sort((a, b) => (hiUse.get(a) || 0) - (hiUse.get(b) || 0));
   if (hdOnly) {
     let total = Object.keys(sheets2).reduce((t, n) => t + hiBytes(n), 0);
@@ -200,6 +204,7 @@ function start(action) {
   current = { t: 0, frame: 0, phase: 'intro', pp: 1, rate: 1, mode: a && a.loop ? 'loop' : (a && a.hold ? 'hold' : 'once'), ...action, a, sprite: action.sprite || action.name };
   ensureHi(current.sprite);
   if (debug) console.log('[act]', current.name, current.sprite);
+  if (crowd && crowd.visible && current.name === 'laugh') crowd.model.mainAction('laugh', { mainX: petCenterX() });
   sleeping = !!action.sleep;
   if (action.say && Math.random() < (action.sayChance ?? 0.7)) {
     const line = Array.isArray(action.say) ? pick(action.say) : action.say;
@@ -352,6 +357,7 @@ function lookout(opts = {}) {
 // ---------- 撑伞飘落 ----------
 // 松手时离地很高：撑开伞 → 慢慢飘（左右摇摆 + 轻微侧漂）→ 落地收伞、小跳一下
 function umbrellaDrop(grab, fromMenu) {
+  if (crowd && stg && stg.crowd) stg.closeAll();
   const g = M.actions.dangle.grip;
   const off = fromMenu ? { dx: 0, dy: 0 } : { dx: grab.x - g[0], dy: Math.min(0, grab.y - g[1]) };
   const drift = (Math.random() < 0.5 ? -1 : 1) * rand(6, 14);
@@ -809,13 +815,15 @@ function guestAtE(e) { return stg && stg.active ? stg.guestAt(e.clientX, e.clien
 window.addEventListener('mousemove', (e) => {
   const part = hitE(e);
   const overUi = !!(e.target && e.target.closest && e.target.closest('.hit'));
-  const overGuest = !part && !drag && !down && (gdown || guestAtE(e));
+  const overCrowd = !part && !drag && !down && crowd ? (crowd.pressed || crowd.at(e.clientX, e.clientY)) : null;
+  if (crowd && crowd.pressed) crowd.move(e);
+  const overGuest = !part && !overCrowd && !drag && !down && (gdown || guestAtE(e));
   if (gdown) {   // 2.1：拖客人 = 拎起来（剧本暂停、不再边走边滑），松手接着演
     const dx = e.screenX - gdown.lx;
     if (!gdown.moved && Math.abs(e.screenX - gdown.sx) > 6) { gdown.moved = true; if (visits) visits.hold(gdown.gid, true); }
     if (gdown.moved && dx) { stg.layer.nudge(gdown.gid, dx); gdown.lx = e.screenX; }
   }
-  setSolid(!!part || overUi || !!drag || !!down || !!overGuest);
+  setSolid(!!part || overUi || !!drag || !!down || !!overGuest || !!overCrowd);
   const now = performance.now();
   if (!solid && now - plainT > 200) { plainT = now; api.plainHover && api.plainHover(); }   // R1
   if (part) {
@@ -828,18 +836,23 @@ window.addEventListener('mousemove', (e) => {
   if (down && !drag && !eatMode && Math.hypot(e.screenX - down.sx, e.screenY - down.sy) > 6) beginDrag(down.grab);
 });
 function dropGuest() { const g = gdown; gdown = null; if (g && g.moved && visits) visits.hold(g.gid, false); return g; }   // 松手 / 光标离开窗口 / 失焦：都要放下，不能一直拎着
-window.addEventListener('mouseleave', () => { hoverStart = 0; dropGuest(); if (!drag) setSolid(false); });
+window.addEventListener('mouseleave', () => { hoverStart = 0; dropGuest(); if (crowd) crowd.reset(); if (!drag) setSolid(false); });
 window.addEventListener('blur', () => { dropGuest(); });
+window.addEventListener('blur', () => { if (crowd) crowd.reset(); });
 window.addEventListener('mousedown', (e) => {
   if (e.button !== 0) return;
   const part = hitE(e);
-  if (!part) { const g = guestAtE(e); if (g) gdown = { ...g, sx: e.screenX, lx: e.screenX, moved: false }; return; }
+  if (!part) {
+    if (crowd && crowd.press(e)) { setSolid(true); return; }
+    const g = guestAtE(e); if (g) gdown = { ...g, sx: e.screenX, lx: e.screenX, moved: false }; return;
+  }
   poke();
   const p = lp(e);
   down = { sx: e.screenX, sy: e.screenY, part, grab: { x: p.x / k - STAGE_X, y: p.y / k - STAGE_Y } };
 });
 window.addEventListener('mouseup', (e) => {
   if (e.button !== 0) return;
+  if (crowd && crowd.pressed) { crowd.up(); setSolid(!!hitE(e) || !!crowd.at(e.clientX, e.clientY) || !!guestAtE(e)); return; }
   if (gdown) { const g = dropGuest(); if (!g.moved) onGuestClick(g); return; }
   const d = down; down = null;
   if (drag) return endDrag();
@@ -847,6 +860,7 @@ window.addEventListener('mouseup', (e) => {
 });
 window.addEventListener('contextmenu', (e) => {
   if (hitE(e)) { e.preventDefault(); api.contextMenu(); }
+  else if (crowd && crowd.at(e.clientX, e.clientY)) { e.preventDefault(); api.contextMenu(); }
   else { const g = guestAtE(e); if (g) { e.preventDefault(); onGuestClick(g); } }
 });
 
@@ -988,6 +1002,7 @@ function eatStand(req) {
 }
 async function eatFlow(req) {
   if (visits) visits.abort('eat');
+  if (crowd && stg && stg.crowd) { if (stg.active && !visiting) stg.closeAll(); else crowd.suspend(); }
   eatMode = true; eatReq = req;
   if (resting) { resting = false; sleeping = false; rest.wake(clockNow()); }
   poke();
@@ -1333,6 +1348,11 @@ function drawProps(nowS) {
   drawCover();
   drawSnore(nowS);
   drawBigCountdown(fx);
+  if (dance && dance.dancing && !edgeState) {
+    fx.save(); fx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    dance.drawNotes(fx, sx(lastHead.x), sy(lastHead.y), k);
+    fx.restore();
+  }
   if (!props.length) return;
   const s = k * dpr;
   props = props.filter((p) => nowS - p.t0 < p.dur);
@@ -1778,8 +1798,14 @@ function frame(now) {
     else if (current && advance(current, dt)) ended = true;
     if (ended && current) { const c = current; current = null; c.onEnd && c.onEnd(); if (!current) idle(); }
   }
+  if (booted && dance) dance.tick(now);
+  if (dance && current && current.name === 'dance') {
+    const f = dance.frameInfo(), a = current.a;
+    if (a) current.frame = Math.min(a.seq.length - 1, Math.floor((((f.beats + f.frac) / 4) % 1) * a.seq.length));
+  }
   draw(now);
   drawProps(now / 1000);
+  if (booted && crowd) crowd.frame(dt, now);
   present();
   placeBubble();
   updateChip(now);
@@ -1808,9 +1834,17 @@ function applySettings(s) {
   const ms = s && s.moyu ? s.moyu.activeStart || null : null;
   const toggled = booted && lastMoyuStart !== undefined && !!ms !== !!lastMoyuStart;
   lastMoyuStart = ms;
+  const prevDance = !!(settings && settings.dance && settings.dance.on);
+  const scaleChanged = booted && settings && s && settings.scale !== s.scale;
   settings = s;
+  if (dance) dance.settingsChanged(prevDance);
   if (toggled) { poke(); const pm = mode; checkMode(); if (mode === pm) onMoyuToggle(!!ms); }
   if (booted) resize();
+  // 主进程先发新位置、再发设置；改大小期间若有旧的移动消息，以主进程给的高度为准
+  if (scaleChanged && lastMainBounds && !drag && !eatMode && !edgeState) {
+    win.y = lastMainBounds.y;
+    if (window.NaiwaCrowd && window.NaiwaCrowd.cfg(settings).count > 1) api.move(Math.round(win.x), Math.round(win.y), false);
+  }
   viewAlpha = window.NaiwaOpacity.clamp(s.opacity); stage.style.opacity = '';   // 不再用 CSS opacity（透明窗口上会让整只消失），只在合成时乘
 }
 
@@ -1870,6 +1904,7 @@ api.onShot(async (cmd) => {
   api.onSettings(applySettings);
   api.onBounds((b) => {
     if (!b) return;
+    lastMainBounds = b;
     if (!drag && !eatMode) { win.x = b.x; win.y = b.y; }
     resize();
     if (b.workArea) wa = b.workArea; else api.workArea().then((w) => { wa = w; });
@@ -1887,7 +1922,7 @@ api.onShot(async (cmd) => {
     cursor: () => (cursor && cursor.cx > -9000 ? cursor : null), settings: () => settings, affValue,
     guestPos: (gid) => stg.layer.posOf(gid),
     idleish, eatMode: () => eatMode, resting: () => resting,
-    setVisiting: (v) => { visiting = v; if (v) { poke(); dirty = true; } },
+    setVisiting: (v) => { visiting = v; if (v) { poke(); dirty = true; if (dance && dance.dancing) dance.cancel(); } },
     frogSay: (t, ms) => say(t, ms || 2000, { force: true }),
     frogPlay: (n, o) => play(n, o || {}),
     affect: (e) => api.affect(e),
@@ -1942,7 +1977,7 @@ api.onShot(async (cmd) => {
   if (init.pomo) remind.setPomo(init.pomo);
   api.onRemind && api.onRemind((r) => { if (frozen) return; poke(); remind.onRemind(r); });
   api.onPomo && api.onPomo((p) => remind.onPomo(p));
-  api.onBoss && api.onBoss((on) => { remind.onBoss(on); if (on) { hideBubble(); if (dashing) { dashing = false; idle(); } } });
+  api.onBoss && api.onBoss((on) => { bossHidden = !!on; if (on) { if (dance) { dance.cancel(); dance.stopCapture(); } if (crowd) crowd.reset(); } remind.onBoss(on); if (on) { hideBubble(); if (dashing) { dashing = false; idle(); } } });
   if (init.dashTest) setTimeout(() => console.log('[dash] test', dash()), Number(init.dashTest) * 1000 || 6000);
   if (init.exerciseTest) setTimeout(() => remind.onRemind({ kinds: ['sit'], action: 'fire', cfg: { sit: 50 } }), Number(init.exerciseTest) * 1000 || 6000);
   api.onAchv && api.onAchv((list) => {
@@ -1985,7 +2020,7 @@ api.onShot(async (cmd) => {
       setTimeout(() => { const p0 = stg.layer.posOf(gid); visits.hold(gid, false); console.log('[guestdrag] release', gid, JSON.stringify(p0)); }, (dur || 2) * 1000 + 50);
     }, (at || 12) * 1000);
   }
-  api.onReset && api.onReset(() => { // 窗口被隐藏 / 重新显示后：丢掉残留的按下 / 拖拽状态，重新判定点穿
+  api.onReset && api.onReset(() => { if (crowd) crowd.reset(); // 窗口被隐藏 / 重新显示后：丢掉残留的按下 / 拖拽状态，重新判定点穿
     down = null; if (drag) { drag = null; api.dragEnd(); }
     solid = false; api.setIgnore(true); dirty = true;
   });
@@ -2010,6 +2045,83 @@ api.onShot(async (cmd) => {
   api.onClock && api.onClock((c) => { clockOffset = c.offset || 0; checkMode(); });
   api.onEatTarget(onEatTarget);
   api.onEat((req) => eatFlow(req).catch((e) => { console.error(e); eatMode = false; api.eatDone(); idle(); }));
+  // ---------- 2.5 F4 节拍跳舞 / F14 多只奶蛙 ----------
+  const Beat = window.NaiwaBeat, Crowd = window.NaiwaCrowd;
+  const airborne = () => !!(current && ['fall', 'umbOpen', 'umbFloat', 'umbLand', 'dangle'].includes(current.name));
+  dance = createDance({
+    api, debugBpm: init.danceBpm || 0, platform: init.platform || '',
+    settings: () => settings, current: () => current,
+    affect: (e) => api.affect(e),
+    idle: () => idle(rand(1.5, 3)),
+    context: () => ({
+      boss: bossHidden, hidden: !!(settings && settings.hidden),
+      sleeping: resting || sleeping || !!(current && ['sleepIn', 'sleepLoop', 'nap', 'wake'].includes(current.name)),
+      edge: !!edgeState, visiting, eating: eatMode, dragging: !!drag || !!down,
+      remind: !!(remind && remind.running),
+      focus: !!(remind && remind.pomo && remind.pomo.phase === 'focus'),
+      frozen: !!frozen || SHOT,
+      airborne: airborne() || dashing || cd.phase === 'final',
+    }),
+    canStart: () => !!current && ['idle', 'walk'].includes(current.name) && Math.abs(win.y - groundY()) <= Math.max(4, GROUND_PX * k + 4),
+    startDance: (info) => {
+      const name = M.actions.dance ? 'dance' : 'idle';
+      start({
+        name: 'dance', sprite: name, mode: 'loop', dur: 1e9, rate: 0,
+        fx: () => {
+          const f = info(), dir = f.beats % 2 ? 1 : -1;
+          return { rot: dir * 0.07 * (0.3 + 0.7 * f.pulse), dy: -f.pulse * 12, sqx: 1 + 0.05 * f.pulse, sqy: 1 - 0.06 * f.pulse };
+        },
+      });
+      return current;
+    },
+  });
+  const once = new Set();
+  crowd = createCrowd({
+    M, stage: () => stg, settings: () => settings, k: () => k, dpr: () => dpr, wa: () => wa,
+    mainX: () => petCenterX(), footY: () => win.y + sy(BY), alpha: () => viewAlpha,
+    sleeping: () => resting || sleeping,
+    dancing: () => !!(dance && dance.dancing),
+    dance: () => dance ? dance.frameInfo() : { dancing: false },
+    visiting: () => visiting,
+    visitSide: () => (visits && visits.guestSide ? visits.guestSide() : 0),
+    guests: () => {
+      if (!stg || !stg.active || !visiting) return [];
+      const out = [];
+      for (const gid of stg.layer.guests.keys()) { const p = stg.layer.posOf(gid); if (p) out.push({ x: p.x, half: 95 * k }); }
+      return out;
+    },
+    allowed: () => !SHOT && !frozen && !bossHidden && !(settings && settings.hidden) && !edgeState && !drag && !eatMode && !dashing && !airborne()
+      && (stg && stg.active ? true : Math.abs(win.y - groundY()) <= Math.max(4, GROUND_PX * k + 4)),
+    sprite: (name) => {
+      if (hdOnly) { ensureHi(name); return sheets2[name] ? { img: sheets2[name], r: 2 } : null; }
+      if (wantHi()) { ensureHi(name); if (sheets2[name]) return { img: sheets2[name], r: 2 }; }
+      if (sheets[name]) return { img: sheets[name], r: 1 };
+      rederive(name); return null;
+    },
+    mainIdle: () => !!current && current.name === 'idle' && !visiting && !resting,
+    mainReact: (n) => play(n, { say: null }),
+    fixedBubbles: () => {
+      if (bubble.hidden) return [];
+      const r = bubble.getBoundingClientRect(), st = stg && stg.rect;
+      const ox = st ? st.x : win.x, oy = st ? st.y : win.y;
+      return [{ x: ox + r.left, y: oy + r.top, w: r.width, h: r.height }];
+    },
+    affectOnce: (e) => {
+      if (once.has(e)) return;
+      once.add(e);
+      const key = { crowd2: 'crowd2', crowd4: 'crowd4', crowdMeet: 'crowdMeet', crowdDrag: 'crowdDrag' }[e];
+      if (key && !(settings.stats && settings.stats[key])) api.affect(e);
+    },
+  });
+  stg.layer.setExtraBubbles && stg.layer.setExtraBubbles(() => crowd ? crowd.bubbleRects() : []);
+  api.onDance && api.onDance((c) => {
+    if (c && (c.op === 'trial' || c.op === 'beat') && current && !['idle', 'walk', 'dance'].includes(current.name) && !busyNow() && !resting && !sleeping && !visiting) idle(1);
+    dance.command(c);
+  });
+  void Beat; void Crowd;
+  window.__naiwa25 = { dance: () => dance.debug(), crowd: () => crowd.debug(), stage: () => stg && { active: stg.active, crowd: stg.crowd, rect: stg.rect },
+    crowdModel: crowd.model, rest: () => goRest(), wake: () => wakeUp(() => idle(5)), play: (n) => play(n), visit: (kind) => visits.begin(kind, { test: true }), abortVisit: () => visits.abort('test'), choose: (g, a) => visits.choose(g, a), visiting: () => visiting };
+
   idle(SHOT ? 9999 : 1.5);
   requestAnimationFrame(frame);
   api.ready();

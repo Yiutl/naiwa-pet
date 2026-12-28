@@ -12,6 +12,7 @@
     guestPlay: 'guestPlays', hi5: 'hi5s', hug: 'hugs', nuzzle: 'nuzzles', overfed: 'overfed', starved: 'starved', wake: 'wakes',
     drink: 'drinks', exercise: 'exercises', pomo: 'pomos', boss: 'bosses', dash: 'dashes', dressUp: 'dressUps',   // 2.1
     meet_nairenyu: 'meetNairenyu', meet_naishu: 'meetNaishu', meet_naihema: 'meetNaihema', meet_dounai: 'meetDounai',   // 2.4
+    meet_naigou: 'meetNaigou', meet_naidan: 'meetNaidan', meet_dogegg: 'meetDogegg', dance: 'dance', danceLong: 'danceLong', crowd2: 'crowd2', crowd4: 'crowd4', crowdMeet: 'crowdMeet', crowdDrag: 'crowdDrag',   // 2.5
     meeting: 'meetings', cpuHot: 'cpuHots', battLow: 'battLows', clip: 'clips', report: 'reports', voice: 'voices',   // 2.2–2.3
   };
   /** [id, 名字, 说明, 判定(stats, ctx)] —— 名字走奶蛙的调调：短、平、偶尔嘴硬 */
@@ -58,9 +59,18 @@
     ['meet_naihema', '好大一张嘴', '第一次见到奶河马', (s) => s.meetNaihema >= 1],
     ['meet_dounai', '你说啥都对', '第一次见到豆奶', (s) => s.meetDounai >= 1],
     ['meet_family24', '新家人到齐', '见过奶人鱼、奶鼠、奶河马和豆奶', (s) => s.meetNairenyu >= 1 && s.meetNaishu >= 1 && s.meetNaihema >= 1 && s.meetDounai >= 1],
+    ['meet_naigou', '谁家的大骨头', '第一次见到奶狗', (s) => s.meetNaigou >= 1],
+    ['meet_naidan', '先有奶蛋', '第一次见到奶蛋', (s) => s.meetNaidan >= 1],
+    ['meet_dogegg', '狗蛋组合', '奶狗和奶蛋一起来串门', (s) => s.meetDogegg >= 1],
+    ['dance_1', '魔性舞步', '跟着节拍跳一次舞', (s) => s.dance >= 1],
+    ['dance_long', '舞王奶蛙', '连续跟着节拍跳 32 拍', (s) => s.danceLong >= 1],
+    ['crowd_2', '我不是一只', '同屏出现同伴奶蛙', (s) => s.crowd2 >= 1],
+    ['crowd_4', '四奶齐聚', '同屏出现 4 只奶蛙', (s) => s.crowd4 >= 1],
+    ['crowd_meet', '奶蛙互瞪', '同伴凑近奶蛙互瞪或碰头', (s) => s.crowdMeet >= 1],
+    ['crowd_drag', '拎起一只分身', '拎起一只同伴奶蛙', (s) => s.crowdDrag >= 1],
     ['intimate_5', '磕到了', '围观奶猪和奶桃腻歪 5 次', (s) => s.intimates >= 5],
   ];
-  const STAT_KEYS = ['feeds', 'pats', 'tickles', 'photos', 'punches', 'eats', 'visits', 'helps', 'intimates', 'guestPlays', 'hi5s', 'hugs', 'nuzzles', 'overfed', 'starved', 'wakes', 'days', 'drinks', 'exercises', 'pomos', 'bosses', 'dashes', 'dressUps', 'meetings', 'cpuHots', 'battLows', 'clips', 'reports', 'voices', 'meetNairenyu', 'meetNaishu', 'meetNaihema', 'meetDounai'];
+  const STAT_KEYS = ['feeds', 'pats', 'tickles', 'photos', 'punches', 'eats', 'visits', 'helps', 'intimates', 'guestPlays', 'hi5s', 'hugs', 'nuzzles', 'overfed', 'starved', 'wakes', 'days', 'drinks', 'exercises', 'pomos', 'bosses', 'dashes', 'dressUps', 'meetings', 'cpuHots', 'battLows', 'clips', 'reports', 'voices', 'meetNairenyu', 'meetNaishu', 'meetNaihema', 'meetDounai', 'meetNaigou', 'meetNaidan', 'meetDogegg', 'dance', 'danceLong', 'crowd2', 'crowd4', 'crowdMeet', 'crowdDrag'];
   function stats(s) { const o = {}; for (const k of STAT_KEYS) o[k] = Math.max(0, Math.floor(Number(s && s[k]) || 0)); o.lastDay = (s && s.lastDay) || ''; return o; }
   function dayKey(ms) { const d = new Date(ms); return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`; }
   /** 记一次事件（不改入参）；顺便数“一起过的天数” */

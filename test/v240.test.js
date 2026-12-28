@@ -84,7 +84,7 @@ const { createSim } = require('./helpers/stage-sim');
 const NEW = ['nairenyu', 'naishu', 'naihema', 'dounai'];
 
 test('2.4 新奶家人：四个动作都是 12fps 高清精灵，带锚点，角色数据有效', () => {
-  assert.deepEqual(V.NEW, NEW);
+  assert.deepEqual(V.NEW.slice(0, NEW.length), NEW);
   for (const id of NEW) {
     const c = json(path.join(ROOT, 'src/characters', id, 'character.json'));
     const sp = json(path.join(ROOT, 'src/characters', id, 'sprites/sprites.json'));

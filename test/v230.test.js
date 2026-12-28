@@ -123,7 +123,7 @@ test('F15 语音：默认静音；老配置 mute:false 升级后一次性迁为�
 
 test('2.3 成就扩充：共 36 个，覆盖会议 / CPU / 电量 / 剪贴板 / 月报 / 语音 / 摸鱼时长 / 百日 / 磕到了', () => {
   const Ach = require('../src/shared/achievements');
-  assert.equal(Ach.LIST.length, 41);
+  assert.equal(Ach.LIST.length, 50);
   let st = Ach.stats({});
   st = Ach.bump(st, 'meeting', 1000);
   st = Ach.bump(st, 'cpuHot', 1000);
