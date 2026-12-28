@@ -50,9 +50,9 @@ export function createStage(h) {
     if (st) layer.cmd(c);
   }
   api.onStage && api.onStage((m) => { if (m && !m.on) leave(m.why || 'main', true); });
-  api.onStageOpts && api.onStageOpts((g) => { if (st && g) const V = window.NaiwaVisit, sizes = {};
+  api.onStageOpts && api.onStageOpts((g) => { if (st && g) { const V = window.NaiwaVisit, sizes = {};
     if (V) for (const id of V.MEMBERS) sizes[id] = V.memberScale(g, id);
-    layer.setOpts({ k: h.k(), gk: g.scale || 1, sizes, alpha: g.opacity == null ? 1 : g.opacity }); });
+    layer.setOpts({ k: h.k(), gk: g.scale || 1, sizes, alpha: g.opacity == null ? 1 : g.opacity }); } });
   return {
     layer, off, apply,
     get active() { return !!st; },

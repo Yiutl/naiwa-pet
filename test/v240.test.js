@@ -186,3 +186,16 @@ test('2.4 拖动新客人会暂停，松手后继续；点菜单能触发互动'
   const src = fs.readFileSync(path.join(ROOT, 'src/renderer/pet/visits.js'), 'utf8');
   assert.ok(!/new BrowserWindow|window\.open\(/.test(src));
 });
+
+test('2.4 渲染进程和主进程脚本语法全部正确', () => {
+  const { execFileSync } = require('child_process');
+  const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => {
+    const p = path.join(d, e.name);
+    return e.isDirectory() ? walk(p) : e.name.endsWith('.js') ? [p] : [];
+  });
+  for (const f of walk(path.join(ROOT, 'src'))) {
+    const s = fs.readFileSync(f, 'utf8');
+    const isModule = /^\s*(import|export)\s/m.test(s);
+    execFileSync(process.execPath, ['--check', `--input-type=${isModule ? 'module' : 'commonjs'}`], { input: s, stdio: ['pipe', 'pipe', 'pipe'] });
+  }
+});
