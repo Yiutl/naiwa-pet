@@ -9,15 +9,23 @@
     naizhu: [['laugh', '笑一个'], ['lie', '趴着歇会儿'], ['eat', '吃点东西']],
     naitao: [['bounce', '蹦一蹦'], ['hip', '扭一扭'], ['kiss', '飞个吻'], ['tease', '挑眉'], ['sassy', '叉腰']],
     sigma: [['flex', '秀肌肉'], ['aura', '开气场'], ['laugh', '笑一个']],
+    nairenyu: [['walk', '用尾巴蹦一蹦'], ['signature', '甩鳍泼水'], ['leave', '挥鳍告别']],
+    naishu: [['walk', '鬼鬼祟祟走两步'], ['signature', '啃饼干'], ['leave', '挥手告别']],
+    naihema: [['walk', '慢慢走两步'], ['signature', '打个大哈欠'], ['leave', '挥手告别']],
+    dounai: [['walk', '扭扭走两步'], ['signature', '深度思考一下'], ['leave', '鞠躬告别']],
   };
   /** 和奶蛙的互动（2.0 新增，代码拼的动画）：名字 → { label, who } */
   const PLAYS = {
-    hi5: { label: '和奶蛙击掌', who: ['naizhu', 'naitao', 'sigma'] },
+    hi5: { label: '和奶蛙击掌', who: ['naizhu', 'naitao', 'sigma', 'nairenyu', 'naishu', 'naihema', 'dounai'] },
     hug: { label: '和奶蛙贴贴', who: ['naizhu', 'naitao'] },
     feed: { label: '喂奶蛙吃东西', who: ['naizhu', 'naitao'] },
     flick: { label: '弹奶蛙脑门', who: ['sigma'] },
     nap: { label: '一起趴一会儿', who: ['naizhu'] },
     mabu: { label: '扎马步比赛', who: ['sigma', 'naitao'] },
+    with_nairenyu: { label: '给奶蛙泼水', who: ['nairenyu'] },
+    with_naishu: { label: '偷奶蛙的零食', who: ['naishu'] },
+    with_naihema: { label: '打哈欠吞掉奶蛙', who: ['naihema'] },
+    with_dounai: { label: '给奶蛙一个 AI 回答', who: ['dounai'] },
   };
   /** 没人点就自己走的时间（毫秒） */
   const IDLE_MS = 20000;

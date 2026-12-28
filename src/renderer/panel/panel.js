@@ -249,6 +249,25 @@
   const setGuest = async (patch) => { settings = await api.set({ guest: patch }); fillSettings(); };
   for (const b of $('s-gscale').children) b.onclick = () => setGuest({ scale: +b.dataset.v });
   for (const b of $('s-gfreq').children) b.onclick = () => setGuest({ freq: b.dataset.v });
+  // 2.4 每位奶家人单独设置
+  const GV = window.NaiwaVisit;
+  if (GV && $('s-gmembers')) {
+    const box = $('s-gmembers');
+    for (const id of [...GV.NEW, ...GV.MEMBERS.filter((x) => !GV.NEW.includes(x))]) {
+      const name = document.createElement('span'); name.textContent = GV.MEMBER_LABEL[id]; box.appendChild(name);
+      for (const [field, label, options] of [
+        ['freq', '来访频率', [['off', '不自动来'], ['less', '少来'], ['normal', '正常'], ['more', '常来']]],
+        ['scale', '大小', [['0.8', '小一点'], ['1', '标准大小'], ['1.2', '大一点']]],
+      ]) {
+        const sel = document.createElement('select');
+        sel.dataset.member = id; sel.dataset.field = field;
+        sel.setAttribute('aria-label', GV.MEMBER_LABEL[id] + label);
+        for (const [v, t] of options) { const o = document.createElement('option'); o.value = v; o.textContent = t; sel.appendChild(o); }
+        sel.onchange = () => setGuest({ members: { [id]: { [field]: field === 'scale' ? Number(sel.value) : sel.value } } });
+        box.appendChild(sel);
+      }
+    }
+  }
   $('s-galpha').addEventListener('input', (e) => {
     const v = +e.target.value; $('s-galpha-v').textContent = v + '%';
     clearTimeout(saveTimer); saveTimer = setTimeout(() => api.set({ guest: { opacity: v / 100 } }), 80);
@@ -399,6 +418,10 @@
     fillAff(); if (!$('view-pet').hidden) fillPet();
     const g = settings.guest || {};
     for (const b of $('s-gscale').children) b.setAttribute('aria-checked', String(Math.abs(+b.dataset.v - (g.scale || 1)) < 0.01));
+    if ($('s-gmembers')) for (const sel of $('s-gmembers').querySelectorAll('select')) {
+      const m = (g.members && g.members[sel.dataset.member]) || {};
+      sel.value = sel.dataset.field === 'freq' ? (m.freq || 'normal') : String(m.scale || 1);
+    }
     for (const b of $('s-gfreq').children) b.setAttribute('aria-checked', String(b.dataset.v === (g.freq || 'follow')));
     if (document.activeElement !== $('s-galpha')) { const ga = Math.round((g.opacity == null ? 1 : g.opacity) * 100); $('s-galpha').value = ga; $('s-galpha-v').textContent = ga + '%'; }
     $('s-edge').checked = settings.edgeHide !== false;

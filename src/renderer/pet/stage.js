@@ -19,7 +19,7 @@ export function createStage(h) {
   function enter(s) {
     st = { rect: s.rect }; lastKey = '';
     body.classList.add('staged'); apply();
-    layer.init({ chars, k: h.k(), gk: s.gk, alpha: s.alpha, rect: s.rect, debug: h.debug });
+    layer.init({ chars, k: h.k(), gk: s.gk, sizes: s.sizes, alpha: s.alpha, rect: s.rect, debug: h.debug });
   }
   function leave(why, notify) {
     const was = !!st || !!opening;
@@ -50,7 +50,9 @@ export function createStage(h) {
     if (st) layer.cmd(c);
   }
   api.onStage && api.onStage((m) => { if (m && !m.on) leave(m.why || 'main', true); });
-  api.onStageOpts && api.onStageOpts((g) => { if (st && g) layer.setOpts({ k: h.k(), gk: g.scale || 1, alpha: g.opacity == null ? 1 : g.opacity }); });
+  api.onStageOpts && api.onStageOpts((g) => { if (st && g) const V = window.NaiwaVisit, sizes = {};
+    if (V) for (const id of V.MEMBERS) sizes[id] = V.memberScale(g, id);
+    layer.setOpts({ k: h.k(), gk: g.scale || 1, sizes, alpha: g.opacity == null ? 1 : g.opacity }); });
   return {
     layer, off, apply,
     get active() { return !!st; },

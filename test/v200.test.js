@@ -100,7 +100,7 @@ test('M2 客人层：工厂化、能点中客人、能拖、用户偏移在下�
 });
 test('M2 客人设置默认值', () => {
   const s = read('src/main/store.js');
-  assert.ok(/guest: \{ scale: 1, opacity: 1, freq: 'follow' \}/.test(s));
+  assert.ok(/guest: \{ scale: 1, opacity: 1, freq: 'follow', members: \{\} \}/.test(s));
   assert.ok(/freqOf\(\)/.test(read('src/renderer/pet/visits.js')));
 });
 

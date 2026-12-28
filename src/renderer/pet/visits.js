@@ -8,7 +8,7 @@ export const SHOCK_AT = 'cursor';
 
 export function createVisits(h) {
   const api = h.api;
-  let chars = null, cur = null, nextAt = 0, waiters = [], flickLast = 0;
+  let chars = null, cur = null, nextAt = 0, waiters = [], flickLast = 0, lastKind = null;
   const rnd = (a, b) => a + Math.random() * (b - a);
   const pick = (a) => a[Math.floor(Math.random() * a.length)];
   const log = (...a) => { if (h.debug) console.log('[visit]', ...a); };
@@ -97,7 +97,7 @@ export function createVisits(h) {
     for (const dir of [first, -first]) {
       const targets = {}; let x = fx - dir * gapOf(kindIds[0]);
       targets[kindIds[0]] = x;
-      if (kindIds[1]) { x = x - dir * 105 * k; targets[kindIds[1]] = x; }
+      if (kindIds[1]) { x = x - dir * (V.NEW.includes(kindIds[1]) ? 175 : 105) * k; targets[kindIds[1]] = x; }
       if (Object.values(targets).every((t) => t >= lo && t <= hi)) return { dir, targets, wa, fx };
     }
     return null;
@@ -107,6 +107,13 @@ export function createVisits(h) {
   async function leaveAll(L, k, order) {
     // order: [{gid,cid}]，先走的先走，一起朝来的那条边
     chk();
+    // 2.4 新奶家人：先做告别动作，再走出去
+    const farewells = order.filter((o) => present.has(o.gid) && chr(o.cid).clips.leave);
+    if (farewells.length) {
+      await Promise.all(farewells.map((o) => { faceFrog(o.gid); return playAndWait(o.gid, o.cid, 'leave'); }));
+      for (let q = unpaused(); q; q = unpaused()) await q;
+      chk();
+    }
     const ps = [];
     for (let i = 0; i < order.length; i++) {
       const o = order[i];
@@ -389,6 +396,85 @@ export function createVisits(h) {
     await leaveAll(L, k, [{ gid, cid }]);
   }
 
+  // ---------- 2.4 新奶家人 ----------
+  async function newInteraction(gid, cid) {
+    const c = chr(cid), k = h.k();
+    const f = faceFrog(gid);
+    const act = c.clips.signature;
+    const total = dur(cid, act);
+    const hit = Math.min(total * 0.45, mark(cid, act, 'hit', 1.1));
+    say(gid, cid, act, 2600);
+    play(gid, cid, 'signature', { loop: false });
+    await sleep(hit * 1000);
+    const gp = posOf(gid), fx = h.frogX(), foot = h.footY();
+    if (cid === 'nairenyu') {
+      gcmd({ op: 'fx', kind: 'splash', gid, toX: fx, toY: foot - 150 * k, dur: 1.5 });
+      await sleep(650);
+      h.frogPlay('shock', { say: pick(c.lines.frog) });
+    } else if (cid === 'naishu') {
+      gcmd({ op: 'fx', kind: 'snack', gid, fromX: fx, fromY: foot - 110 * k, dur: 1.2 });
+      await sleep(650);
+      h.frogPlay('angry', { say: pick(c.lines.frog) });
+    } else if (cid === 'naihema') {
+      const m = c.sprites.actions[act].mouth;
+      const [BX, BY] = c.sprites.baseline;
+      const gs = k * ((h.settings().guest || {}).scale || 1) * V.memberScale(h.settings().guest, cid);
+      const mx = m ? gp.x + (m[0] - BX) * gp.face * gs : gp.x;
+      const my = m ? foot + (m[1] - BY) * gs : foot - c.stand * 0.72 * gs;
+      if (h.frogSwallow) h.frogSwallow(mx - fx, my - foot, 1600);
+      h.frogSay(pick(c.lines.frog), 1800);
+      await sleep(1600);
+      gcmd({ op: 'fx', kind: 'poof', x: fx, y: foot - 120 * k, dur: 0.6 });
+      h.frogPlay('shock', { say: pick(['……吐出来了。', '我还活着。', '……谢谢，不用再来。']) });
+    } else if (cid === 'dounai') {
+      gcmd({ op: 'fx', kind: 'think', gid, dur: 1.8 });
+      await sleep(500);
+      h.frogPlay('sideEye', { say: pick(c.lines.frog), mirror: fx > gp.x });
+    }
+    const used = cid === 'naihema' ? 1600 : cid === 'dounai' ? 500 : 650;
+    await sleep(Math.max(500, (total - hit) * 1000 - used));
+    idleG(gid, cid);
+    await sleep(700);
+  }
+
+  async function sceneNew(kind, L, k, ctx) {
+    const list = V.KIND_CHARS[kind].map((cid) => ({ gid: 'g_' + cid, cid }));
+    await arrive(list, L, k, list.length > 1);
+    for (const o of list) h.affect('meet_' + o.cid);
+    for (const [i, o] of list.entries()) say(o.gid, o.cid, 'arrive', 2200 + i * 300);
+    h.frogSay(pick(['来了。', '……又来新的。', '哦，是你。', '家里人越来越多了。']), 1800);
+    await sleep(2000);
+    if (list.length > 1) {
+      const [a, b] = list;
+      gcmd({ op: 'face', gid: a.gid, face: -L.dir });
+      gcmd({ op: 'face', gid: b.gid, face: L.dir });
+      if (kind === 'sea') {
+        say(b.gid, b.cid, 'pair', 2400);
+        play(a.gid, a.cid, 'signature', { loop: false });
+        play(b.gid, b.cid, 'signature', { loop: false });
+        gcmd({ op: 'fx', kind: 'splash', gid: b.gid, toX: posOf(a.gid).x, toY: h.footY() - 180 * k, delay: 0.8, dur: 1.5 });
+      } else {
+        say(b.gid, b.cid, 'pair', 2400);
+        play(a.gid, a.cid, 'signature', { loop: false });
+        play(b.gid, b.cid, 'signature', { loop: false });
+        gcmd({ op: 'fx', kind: 'sweat', gid: a.gid, delay: 1.2, dur: 1.6 });
+      }
+      await sleep(2800);
+      for (const o of list) { idleG(o.gid, o.cid); faceFrog(o.gid); }
+      if (kind === 'sea') say(a.gid, a.cid, 'pair', 2000);
+      else gcmd({ op: 'say', gid: a.gid, text: pick(['你怎么知道！……我只偷了两块。', '诬陷！那是饼干自己进我嘴里的。']), ms: 2200 });
+      h.frogPlay('laugh', {});
+      await sleep(1800);
+    }
+    for (const o of list) await newInteraction(o.gid, o.cid);
+    ctx.joy = true;
+    const first = list[Math.floor(Math.random() * list.length)];
+    say(first.gid, first.cid, 'idle', 2200);
+    await sleep(1800);
+    for (const o of list) say(o.gid, o.cid, 'leave', 1800);
+    await leaveAll(L, k, list);
+  }
+
   /** 走进来 */
   async function arrive(list, L, k, together, mul = 1) {
     chk();
@@ -428,7 +514,7 @@ export function createVisits(h) {
       gcmd({ op: 'load', cids: ids });
       if (!(await loaded)) throw new Error('guest sprites failed to load');
       chk();
-      await (kind === 'pig' ? scenePig : kind === 'couple' ? sceneCouple : sceneSigma)(L, k, ctx);
+      await (kind === 'pig' ? scenePig : kind === 'couple' ? sceneCouple : kind === 'sigma' ? sceneSigma : (l, kk, c) => sceneNew(kind, l, kk, c))(L, k, ctx);
       Object.assign(cur, { flicks: ctx.flicks, joy: ctx.joy });
       // 亲密度：友好来访 +1（一起笑 / 奶桃撒娇 +2），西格玛被无视也算陪伴 +1（弹光标不算）
       if (ctx.avenge) { /* 报仇：不额外加减 */ } else if (kind === 'sigma') h.affect(ctx.joy ? 'visitJoy' : 'visit'); else h.affect(ctx.joy ? 'visitJoy' : 'visit');
@@ -481,6 +567,7 @@ export function createVisits(h) {
     idleG(gid, cid); return faceFrog(gid);
   }
   async function normalize(L, k) {
+    if (h.frogSwallow) h.frogSwallow(0, 0, 0);
     for (const [gid, cid] of [...present]) {
       gcmd({ op: 'hush', gid }); gcmd({ op: 'freeze', gid, on: false }); gcmd({ op: 'lean', gid, angle: 0, dx: 0 });
       if (cid === 'couple') {   // 双人精灵 → 拆回奶猪 + 奶桃
@@ -540,6 +627,10 @@ export function createVisits(h) {
   }
   // 和奶蛙的互动（2.0 新增；都是现有精灵 + 特效拼出来的）
   const PLAYS = {
+    async with_nairenyu(gid, cid) { await newInteraction(gid, cid); },
+    async with_naishu(gid, cid) { await newInteraction(gid, cid); },
+    async with_naihema(gid, cid) { await newInteraction(gid, cid); },
+    async with_dounai(gid, cid) { await newInteraction(gid, cid); },
     async hi5(gid, cid) {
       const f = await approach(gid, cid, 92), k = h.k();
       say(gid, cid, 'hi5', 1600);
@@ -604,8 +695,10 @@ export function createVisits(h) {
       await sleep(2000);
     },
   };
+
   async function finish() {
     const c = cur; cur = null;
+    if (h.frogSwallow) h.frogSwallow(0, 0, 0);
     if (c) for (const n of c.naps) clearTimeout(n.t);
     held.clear(); pendingWalk.clear(); unpause();
     gcmd({ op: 'clear' }); gcmd({ op: 'close' });
@@ -659,7 +752,9 @@ export function createVisits(h) {
     if (Date.now() < nextAt) return;
     const ok = V.canStart({ enabled: h.settings().visits !== false, visiting: !!cur, idleish: h.idleish(), hidden: false, eatMode: h.eatMode(), resting: h.resting() });
     if (!ok) return;
-    const kind = V.pickKind(h.affValue());
+    const avail = V.KINDS.filter((k) => !chars || V.KIND_CHARS[k].every((id) => chr(id)));
+    const kind = V.pickNext(h.affValue(), h.settings().guest, lastKind, Math.random, avail);
+    lastKind = kind;
     nextAt = Date.now() + 20000;   // begin() 结束后会重设
     if (kind) begin(kind);
   }

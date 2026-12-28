@@ -6,7 +6,7 @@
   const api = { event: (d) => { try { opts.emit(d); } catch (e) { console.error(e); } } };
   const cv = opts.canvas, ctx = cv.getContext('2d', { willReadFrequently: true });
   const bubblesEl = opts.bubbles;
-  let chars = {}, k = 1, kp = 1, alpha = 1, rect = { x: 0, y: 0, width: 800, height: 520 }, debug = false, running = false;
+  let chars = {}, k = 1, kp = 1, sizes = {}, alpha = 1, rect = { x: 0, y: 0, width: 800, height: 520 }, debug = false, running = false;
   const user = new Map();           // gid -> { dx }：用户拖过的客人（相对导演给的位置的偏移）
   const sheets = {};                 // cid -> { file -> HTMLImageElement }
   const guests = new Map();          // gid -> guest
@@ -51,7 +51,15 @@
     if (loop) i = ((i % n) + n) % n; else i = Math.min(n - 1, i);
     return a.seq[i];
   }
+  const sizeOf = (g) => {
+    const v = Number(g && sizes[g.cid]);
+    return v > 0 && Number.isFinite(v) ? Math.max(0.7, Math.min(1.3, v)) : 1;
+  };
   function drawSprite(g, clip, t, a0) {
+    const base = k; k = base * sizeOf(g);
+    try { drawSpriteAt(g, clip, t, a0); } finally { k = base; }
+  }
+  function drawSpriteAt(g, clip, t, a0) {
     if (g.held && clip === g.clip) { clip = 'idle'; t = 0; }   // 2.1 拿在手里：定在待机的第一格（客人没有“被拎着”的精灵），配合下面的晃动
     const c = chars[g.cid], a = c.sprites.actions[clip], K = a.sheetScale || c.sprites.sheetScale;
     const im = sheets[g.cid] && sheets[g.cid][a.file]; if (!im || !im.complete || !im.naturalWidth) return;
@@ -185,7 +193,7 @@
   function mouthPt(g) {
     const c = chars[g.cid], a = actionOf(g, g.clip) || {}; const [BX, BY] = c.sprites.baseline;
     const m = a.mouth || (c.sprites.actions.eat && c.sprites.actions.eat.mouth) || (c.sprites.actions.kiss && c.sprites.actions.kiss.mouth) || [BX, BY - c.sprites.stand * 0.8];
-    return { x: gx(g) + (m[0] - BX) * g.face * k, y: FOOT() + (m[1] - BY) * k };
+    return { x: gx(g) + (m[0] - BX) * g.face * k * sizeOf(g), y: FOOT() + (m[1] - BY) * k * sizeOf(g) };
   }
   function tipPt(g) {
     const c = chars[g.cid], a = c.sprites.actions.flick || {}; const [BX, BY] = c.sprites.baseline;
@@ -199,7 +207,7 @@
   }
   function headY(g) {
     const c = chars[g.cid], a = actionOf(g, g.clip); const [, BY] = c.sprites.baseline;
-    return FOOT() + (Math.min(a.top, c.sprites.actions.idle.top) - BY) * k;
+    return FOOT() + (Math.min(a.top, c.sprites.actions.idle.top) - BY) * k * sizeOf(g);
   }
 
   // 1.7.0：所有客人的气泡一起排版，互相避让，也避开奶蛙自己的气泡（frogBub，另一个窗口传来的屏幕坐标）
@@ -311,6 +319,39 @@
     else if (f.kind === 'proj') proj(f, Math.min(1, u));
     else if (f.kind === 'stars') stars(lx(f.x), f.y - rect.y, Math.min(1, u));
     else if (f.kind === 'zzz' && g) zzz(lx(gx(g)) + 30 * k * g.face, headY(g) + 10 * k, u);
+    else if (f.kind === 'splash' && g) {   // 2.4 奶人鱼泼水
+      const m = mouthPt(g), x0 = lx(m.x), y0 = m.y, x1 = lx(f.toX), y1 = f.toY - rect.y;
+      ctx.save();
+      for (let i = 0; i < 12; i++) {
+        const uu = (u - i * 0.025) / 0.62;
+        if (uu <= 0) continue;
+        let x, y, a = 1;
+        if (uu < 1) { x = x0 + (x1 - x0) * uu; y = y0 + (y1 - y0) * uu - Math.sin(uu * Math.PI) * (35 + (i % 4) * 12) * k; }
+        else { const v = Math.min(1, (uu - 1) * 1.6); x = x1 + ((i % 5) - 2) * 15 * k * v; y = y1 + (v * v * 100 - (i % 3) * 18 * v) * k; a = 1 - v; }
+        ctx.globalAlpha = Math.max(0, a) * alpha;
+        ctx.fillStyle = '#8ED8FF'; ctx.strokeStyle = '#3E9BCB'; ctx.lineWidth = 1.4 * k;
+        ctx.beginPath(); ctx.ellipse(x, y, (4 + i % 3) * k, (6 + i % 3) * k, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      }
+      ctx.restore();
+    } else if (f.kind === 'snack' && g) {   // 2.4 奶鼠偷零食
+      const m = mouthPt(g), uu = Math.min(1, u / 0.65), e = uu * uu;
+      const x0 = lx(f.fromX), y0 = f.fromY - rect.y;
+      const x = x0 + (lx(m.x) - x0) * e, y = y0 + (m.y - y0) * e - Math.sin(uu * Math.PI) * 40 * k;
+      ctx.save(); ctx.globalAlpha = alpha * (u > 0.85 ? Math.max(0, (1 - u) / 0.15) : 1);
+      ctx.fillStyle = '#C98B45'; ctx.strokeStyle = '#6B4520'; ctx.lineWidth = 1.6 * k;
+      ctx.beginPath(); ctx.arc(x, y, 13 * k, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#5A3820';
+      for (const [dx, dy] of [[-4, -4], [5, -2], [-1, 5]]) { ctx.beginPath(); ctx.arc(x + dx * k, y + dy * k, 2.3 * k, 0, Math.PI * 2); ctx.fill(); }
+      ctx.restore();
+    } else if (f.kind === 'think' && g) {   // 2.4 豆奶思考中
+      const x = lx(gx(g)) + 45 * k * g.face, y = headY(g) + 12 * k;
+      ctx.save(); ctx.globalAlpha = alpha * Math.min(1, (1 - u) * 4);
+      ctx.font = `700 ${Math.round(16 * k)}px sans-serif`; ctx.textAlign = 'center';
+      ctx.fillStyle = '#6E4A2E'; ctx.strokeStyle = '#FFF8E2'; ctx.lineWidth = 3 * k;
+      const txt = ['?', '…', '!', '01'][Math.min(3, Math.floor(u * 4))];
+      ctx.strokeText(txt, x, y); ctx.fillText(txt, x, y);
+      ctx.restore();
+    }
     else if (f.kind === 'ghostline') { /* 预留 */ }
   }
 
@@ -384,6 +425,7 @@
     if (d.k) kp = d.k;
     k = kp * Math.max(0.6, Math.min(1.6, d.gk || 1));
     if (d.alpha != null) alpha = Math.max(0.2, Math.min(1, d.alpha));
+    if (d.sizes) sizes = d.sizes;
   }
   function stop() { cmd({ op: 'clear' }); running = false; cv.hidden = true; bubblesEl.hidden = true; }
   /** 屏幕坐标 (x, y) 上是哪个客人（画布 alpha + 包围盒），没有就 null */
@@ -396,7 +438,7 @@
     if (a < 40) return null;
     let best = null, bd = 1e9;
     for (const g of guests.values()) {
-      const c = chars[g.cid], st = c.sprites.stand * k, half = st * 0.42, cx = lx(gx(g));
+      const c = chars[g.cid], st = c.sprites.stand * k * sizeOf(g), half = st * 0.42, cx = lx(gx(g));
       if (px < cx - half || px > cx + half || py < FOOT() - st * 1.15 || py > FOOT() + 8 * k) continue;
       const d = Math.abs(px - cx) - (g.z || 0) * 0.01; if (d < bd) { bd = d; best = g; }
     }

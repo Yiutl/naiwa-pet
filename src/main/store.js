@@ -28,7 +28,7 @@ const DEFAULTS = {
   visits: true,          // v1.5：奶家人串门
   intimate: true,        // v1.6：奶家人亲密互动（奶猪＆奶桃的暧昧小剧场）
   edgeHide: true,        // v1.7：拖到左 / 右 / 上边松手就贴边隐藏
-  guest: { scale: 1, opacity: 1, freq: 'follow' },   // 2.0：客人单独的大小 / 透明度 / 来访频率（follow = 跟活跃度）
+  guest: { scale: 1, opacity: 1, freq: 'follow', members: {} },   // 2.0：客人单独的大小 / 透明度 / 来访频率（follow = 跟活跃度）
   edge: null,            // v1.7：贴边状态 { side: left|right|top, along, wa }（重启后保持）
   pos: null,             // v1.7：上次的位置 { x, y }（窗口左上角，DIP）
   affection: { value: 40, last: 0, neglect: 0, day: '', dayGain: 0 },   // v1.5：亲密度 0–100

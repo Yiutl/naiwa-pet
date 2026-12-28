@@ -22,7 +22,7 @@ function loadCharacters(root, resolveSprites) {
         let bundled = null;
         try { bundled = read(localDir); } catch (_) { /* 只有高清包时照旧 */ }
         try { sprites = read(resolved.dir); } catch (e) { if (!bundled) throw e; }
-        if (!sprites || !sprites.actions || (bundled && Chars.validate(c, sprites).length && Chars.validate(c, bundled).length === 0 && !Object.keys(sprites.actions).length)) {
+        if (!sprites || !sprites.actions) {
           resolved = local; sprites = bundled;
         } else if (bundled && bundled.actions) {
           const actions = { ...sprites.actions };
@@ -38,7 +38,11 @@ function loadCharacters(root, resolveSprites) {
       } else {
         sprites = JSON.parse(fs.readFileSync(path.join(resolved.dir, 'sprites.json'), 'utf8'));
       }
-      const errs = Chars.validate(c, sprites);
+      let errs = Chars.validate(c, sprites);
+      if (errs.length && path.resolve(resolved.dir) !== path.resolve(localDir) && fs.existsSync(path.join(localDir, 'sprites.json'))) {
+        const bundled = JSON.parse(fs.readFileSync(path.join(localDir, 'sprites.json'), 'utf8'));
+        if (!Chars.validate(c, bundled).length) { resolved = local; sprites = bundled; errs = []; }
+      }
       if (errs.length) { console.warn('[naiwa] character', d, 'invalid:', errs.join('; ')); continue; }
       out.push({ ...c, sprites, base: resolved.base });
     } catch (e) { console.warn('[naiwa] character', d, 'skipped:', e.message); }

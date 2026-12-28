@@ -38,7 +38,7 @@ let mode = null, modeCtx = null, lastMoyuStart = undefined;
 const rest = Mode.createRest(Date.now());
 function clockNow() { return Date.now() + clockOffset; }
 let autoConfirm = '', debug = false, booted = false;
-let coverUntil = 0, coverFrom = 0;           // v1.6：捂眼（从指缝偷看）
+let coverUntil = 0, coverFrom = 0, swallowAnim = null;           // v1.6：捂眼（从指缝偷看）
 let edgeState = null;                      // 1.7.0 贴边隐藏：{ side: left|right|top, phase: hidden|peek, workArea }
 let visits = null, visiting = false, stg = null;   // 2.0 stg：舞台模式（客人画在本窗口）      // v1.5：奶家人串门导演 / 正在串门（奶蛙不乱走）
 const Aff = window.NaiwaAffection;
@@ -1894,6 +1894,22 @@ api.onShot(async (cmd) => {
     weaponSeq: (init.weaponSeq || '').split(',').filter(Boolean), duoSeq: (init.duoSeq || '').split(',').filter(Boolean),
     frogFeed: (o) => interact('feed', o || {}),
     frogCover: (ms) => { coverFrom = performance.now(); coverUntil = coverFrom + ms; dirty = true; },
+    // 2.4 奶河马打哈欠：奶蛙被吸进嘴里，再吐出来（只动显示用的 #view）
+    frogSwallow: (dx, dy, ms) => {
+      const v = document.getElementById('view');
+      if (swallowAnim) { swallowAnim.cancel(); swallowAnim = null; }
+      if (!ms || !v || !v.animate) return;
+      v.style.transformOrigin = `${sx(BX)}px ${sy(BY - STAND * 0.5)}px`;
+      const inside = `translate(${dx}px, ${dy + STAND * 0.5 * k}px) rotate(${dx < 0 ? -70 : 70}deg) scale(0.05)`;
+      swallowAnim = v.animate([
+        { transform: 'none', opacity: 1, offset: 0 },
+        { transform: `translate(${dx * 0.5}px, ${dy * 0.4 - 30 * k}px) rotate(${dx < 0 ? -35 : 35}deg) scale(0.65)`, opacity: 1, offset: 0.2 },
+        { transform: inside, opacity: 0, offset: 0.4 },
+        { transform: inside, opacity: 0, offset: 0.7 },
+        { transform: `translate(${dx * 0.3}px, ${-35 * k}px) rotate(0deg) scale(0.8)`, opacity: 1, offset: 0.86 },
+        { transform: 'none', opacity: 1, offset: 1 },
+      ], { duration: ms, easing: 'ease-in-out' });
+    },
   });
   remind = createRemind({
     api, debug, has: (n) => !!M.actions[n],
@@ -1939,7 +1955,7 @@ api.onShot(async (cmd) => {
   api.onVisit && api.onVisit(async (a) => {
     if (eatMode || drag || visits.visiting) { say('……客人还没走。', 1600, { force: true }); return; }
     poke(); const go = async () => {
-      const kind = a.kind === 'random' || !a.kind ? window.NaiwaVisit.pickKind(affValue()) : a.kind;
+      const kind = a.kind === 'random' || !a.kind ? window.NaiwaVisit.pickNext(affValue(), settings.guest, null) : a.kind;
       say(pick(['谁来了？', '……我去开门。', '来客人了。']), 1400, { force: true });
       if (!(await visits.begin(kind, { menu: true, intimate: !!a.intimate, weapons: !!a.weapons }))) say('……他们今天没空。', 1800, { force: true });
     };

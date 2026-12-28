@@ -652,12 +652,17 @@ function setupGuests() {
   if (process.env.NAIWA_DEBUG) console.log('[naiwa] characters:', characters.map((c) => c.id).join(','), characters[0] && characters[0].base);
 }
 // ---------- 2.0 舞台模式：客人和奶蛙同一个窗口 ----------
-function guestOpts() { const g = settings().guest || {}; return { gk: g.scale || 1, alpha: g.opacity == null ? 1 : g.opacity }; }
+function guestOpts() {
+  const g = settings().guest || {};
+  const sizes = {}; for (const id of Visit.MEMBERS) sizes[id] = Visit.memberScale(g, id);
+  return { gk: g.scale || 1, alpha: g.opacity == null ? 1 : g.opacity, sizes };
+}
 function stageOn() {
   if (stage) return { rect: stage.rect, off: stage.off, ...guestOpts() };
   if (!pet || pet.isDestroyed() || !Stage.canStage({ visible: pet.isVisible(), edge: !!edge, dragging: !!dragTimer, eating, shot: !!SHOT_DIR })) return null;
   const b = pet.getBounds(), disp = screen.getDisplayMatching(b), wa = disp.workArea;
-  const r0 = Stage.stageRect(b, wa, kNow(), guestOpts().gk);
+  const go = guestOpts();
+  const r0 = Stage.stageRect(b, wa, kNow(), go.gk * Math.max(1, ...Object.values(go.sizes)));
   const sn = G.snapToDeviceGrid({ x: r0.x, y: r0.y }, disp.scaleFactor);
   const rect = { x: sn.x, y: sn.y, width: r0.width, height: r0.height + (r0.y - sn.y) };
   stage = { rect, off: { x: b.x - rect.x, y: b.y - rect.y }, wa: { ...wa }, displayId: disp.id };

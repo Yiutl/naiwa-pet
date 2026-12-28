@@ -75,3 +75,114 @@ test('2.4 旧高清包：缺整个角色或缺单个动作 → 用安装包保�
     assert.ok(again && again.base.startsWith('file://'));
   } finally { Hd._resetForTest(); fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+const V = require('../src/shared/visit');
+const GP = require('../src/shared/guestplay');
+const Ach = require('../src/shared/achievements');
+const Chars = require('../src/shared/characters');
+const { createSim } = require('./helpers/stage-sim');
+const NEW = ['nairenyu', 'naishu', 'naihema', 'dounai'];
+
+test('2.4 新奶家人：四个动作都是 12fps 高清精灵，带锚点，角色数据有效', () => {
+  assert.deepEqual(V.NEW, NEW);
+  for (const id of NEW) {
+    const c = json(path.join(ROOT, 'src/characters', id, 'character.json'));
+    const sp = json(path.join(ROOT, 'src/characters', id, 'sprites/sprites.json'));
+    assert.deepEqual(Chars.validate(c, sp), [], id);
+    for (const role of ['walk', 'idle', 'signature', 'leave']) {
+      const a = sp.actions[c.clips[role]];
+      assert.ok(a, id + '/' + role);
+      assert.equal(a.fps || sp.fps, 12);
+      assert.ok(a.cells >= 12, id + '/' + role);
+      assert.equal(a.mouth.length, 2);
+      assert.deepEqual(a.anchors.feet, sp.baseline);
+    }
+  }
+});
+
+test('2.4 来访轮换：新成员和双人组合都会来，单独频率设置生效', () => {
+  const seen = new Set();
+  for (let i = 0; i < 1000; i++) seen.add(V.pickNext(50, {}, null, () => (i + 0.5) / 1000));
+  for (const k of [...NEW, 'sea', 'snack']) assert.ok(seen.has(k), k);
+  const members = {};
+  for (const id of V.MEMBERS) members[id] = { freq: 'off' };
+  assert.equal(V.pickNext(50, { members }, null), null);
+  members.dounai = { freq: 'more' };
+  assert.equal(V.pickNext(50, { members }, null, () => 0.3), 'dounai');
+  assert.equal(V.weights(50, { members }).snack, 0);
+  assert.equal(V.memberScale({ members: { naishu: { scale: 1.2 } } }, 'naishu'), 1.2);
+  assert.equal(V.memberScale({}, 'naishu'), 1);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'naiwa-set24-'));
+  try {
+    const { Store } = require('../src/main/store');
+    const st = new Store(dir);
+    st.set({ guest: { members: { naishu: { freq: 'less' } } } });
+    st.set({ guest: { members: { naishu: { scale: 0.8 } } } });
+    assert.deepEqual(new Store(dir).get().guest.members.naishu, { freq: 'less', scale: 0.8 });
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('2.4 点选菜单：每位新成员有自己的动作和互动', () => {
+  for (const id of NEW) {
+    const c = json(path.join(ROOT, 'src/characters', id, 'character.json'));
+    const acts = GP.menuItems(id, c.clips).flatMap((m) => (m.items || []).map((i) => i.act));
+    assert.ok(acts.includes('clip:signature'), id);
+    assert.ok(acts.includes('play:with_' + id), id);
+    assert.deepEqual(GP.parse('play:with_' + id, id), { kind: 'play', name: 'with_' + id });
+    assert.equal(GP.parse('play:with_' + id, 'sigma'), null);
+  }
+});
+
+test('2.4 成就：第一次见到每位新成员分别解锁', () => {
+  let st = {};
+  for (const id of NEW) {
+    assert.ok(!Ach.check(st, {}, {}).includes('meet_' + id));
+    st = Ach.bump(st, 'meet_' + id);
+    assert.ok(Ach.check(st, {}, {}).includes('meet_' + id));
+  }
+  assert.ok(Ach.check(st, {}, {}).includes('meet_family24'));
+});
+
+for (const kind of [...NEW, 'sea', 'snack']) {
+  test(`2.4 来访模拟：${kind} 完整进场、互动、告别离开`, async () => {
+    const sim = createSim();
+    let done = false, result;
+    sim.visits.begin(kind).then((r) => { done = true; result = r; });
+    await sim.run(120000, () => done);
+    assert.ok(done, '来访结束');
+    assert.equal(result, true);
+    assert.deepEqual(sim.sb.errors, []);
+    for (const id of V.KIND_CHARS[kind]) {
+      const gid = 'g_' + id;
+      const c = json(path.join(ROOT, 'src/characters', id, 'character.json'));
+      const clips = sim.cmds.filter((m) => m.gid === gid && m.op === 'play').map((m) => m.clip);
+      assert.ok(clips.includes(c.clips.signature), id + ' signature');
+      assert.ok(clips.includes('leave'), id + ' leave');
+    }
+    assert.equal(sim.layer.guests.size, 0);
+  });
+}
+
+test('2.4 拖动新客人会暂停，松手后继续；点菜单能触发互动', async () => {
+  const sim = createSim();
+  let done = false;
+  sim.visits.begin('nairenyu').then(() => { done = true; });
+  await sim.run(30000, () => sim.cmds.some((m) => m.op === 'play' && m.clip === 'splash'));
+  const gid = 'g_nairenyu';
+  assert.ok(sim.visits.hold(gid, true));
+  const t = sim.guest(gid).t;
+  await sim.run(2000);
+  assert.equal(sim.guest(gid).t, t);
+  assert.ok(!sim.cmds.some((m) => m.op === 'fx' && m.kind === 'splash'));
+  sim.visits.hold(gid, false);
+  await sim.run(2000);
+  assert.ok(sim.cmds.some((m) => m.op === 'fx' && m.kind === 'splash'));
+  sim.visits.choose(gid, 'play:with_nairenyu');
+  await sim.run(1500);
+  sim.visits.choose(gid, 'leave');
+  await sim.run(60000, () => done);
+  assert.ok(done);
+  assert.deepEqual(sim.sb.errors, []);
+  const src = fs.readFileSync(path.join(ROOT, 'src/renderer/pet/visits.js'), 'utf8');
+  assert.ok(!/new BrowserWindow|window\.open\(/.test(src));
+});

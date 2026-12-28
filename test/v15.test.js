@@ -91,7 +91,7 @@ test('串门：开关 / 忙碌时不来', () => {
 const ROOT = path.join(__dirname, '..', 'src', 'characters');
 const ids = fs.readdirSync(ROOT, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name);
 test('角色包：成员都在，清单 / 台词 / 性格 / 精灵引用全部通过校验', () => {
-  assert.deepStrictEqual(ids.sort(), ['couple', 'naitao', 'naizhu', 'sigma']);   // 1.6 多了 couple（双人精灵）
+  assert.deepStrictEqual(ids.sort(), ['couple', 'dounai', 'naihema', 'nairenyu', 'naishu', 'naitao', 'naizhu', 'sigma']);   // 1.6 多了 couple（双人精灵）
   for (const id of ids) {
     const c = JSON.parse(fs.readFileSync(path.join(ROOT, id, 'character.json'), 'utf8'));
     const sp = JSON.parse(fs.readFileSync(path.join(ROOT, id, 'sprites', 'sprites.json'), 'utf8'));
